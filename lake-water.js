@@ -1,45 +1,47 @@
 import * as T from 'three';
 import {mergeGeometries} from './vendor/utils/BufferGeometryUtils.js';
-import {excludeFromOutline} from './outline-mask.js?v=20261027-v2';
+import {excludeFromOutline,excludeBlendedGrass} from './outline-mask.js?v=20261027-v2';
 
 // Shared, inexpensive materials: sand and submerged plants draw before the
 // transparent water; the foam pass is drawn last. No screen-size render targets.
-export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius,metric}){
+export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius}){
   const time={value:0},N=192;
   function meshSurface(rings,radius,material,name){
-    const p=[],uv=[],normals=[];
-    for(let j=0;j<rings.length-1;j++)for(let i=0;i<N;i++){
-      const a=i/N*Math.PI*2,b=(i+1)/N*Math.PI*2,s=rings[j],t=rings[j+1];
-      const corners=s===0?[[a,s],[b,t],[a,t]]:[[a,s],[b,s],[b,t],[a,s],[b,t],[a,t]];
-      for(const [angle,q]of corners){const [x,z]=polar(angle,q),v=point(x,z,radius(q));p.push(...v.toArray());normals.push(...v.clone().normalize().toArray());uv.push(x,z);}
+    const p=[],uv=[],normals=[],levels=[],indices=[];
+    for(let j=0;j<rings.length;j++)for(let i=0;i<N;i++){
+      const q=rings[j],[x,z]=polar(i/N*Math.PI*2,q),v=point(x,z,radius(q));
+      p.push(v.x,v.y,v.z);v.normalize();normals.push(v.x,v.y,v.z);uv.push(x,z);levels.push(q);
+      if(!j)continue;
+      // X cross Z points inward; advancing angle then radius faces outward.
+      const a=(j-1)*N+i,b=(j-1)*N+(i+1)%N;
+      if(rings[j-1]>0)indices.push(a,b,b+N);
+      indices.push(a,b+N,a+N);
     }
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('normal',new T.Float32BufferAttribute(normals,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-    // The local lake frame has X cross Z pointing inward; correct every triangle.
-    const pos=g.attributes.position;
-    for(let i=0;i<pos.count;i+=3){const a=new T.Vector3().fromBufferAttribute(pos,i),b=new T.Vector3().fromBufferAttribute(pos,i+1),c=new T.Vector3().fromBufferAttribute(pos,i+2);if(b.sub(a).cross(c.sub(a)).dot(a)<0)for(const attr of Object.values(g.attributes))for(let k=0;k<attr.itemSize;k++){const v=attr.getComponent(i+1,k);attr.setComponent(i+1,k,attr.getComponent(i+2,k));attr.setComponent(i+2,k,v);}}
+    g.setIndex(indices);g.setAttribute('lakeLevel',new T.Float32BufferAttribute(levels,1));
     g.computeBoundingSphere();const mesh=new T.Mesh(g,material);mesh.name=name;root.add(mesh);return mesh;
   }
-  const common=`varying vec2 lakeUv; uniform float lakeTime;
-    float lakeHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  const common=`varying vec2 lakeUv; varying float lakeRing; uniform float lakeTime;
+    float lakeHash(vec2 p){vec3 v=fract(p.xyx*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
     float lakeNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(lakeHash(i),lakeHash(i+vec2(1,0)),f.x),mix(lakeHash(i+vec2(0,1)),lakeHash(i+vec2(1,1)),f.x),f.y);}
-    float lakeQ(vec2 p){vec2 e=(p-vec2(0,-165.0))/vec2(243.84388749,248.92396848);float a=atan(e.y,e.x);return length(e)/(1.0+.075*sin(3.0*a+.5)+.045*cos(5.0*a-.7)+.025*sin(7.0*a));}
     float caustic(vec2 p){p+=vec2(sin(p.y*.19+lakeTime*.35),cos(p.x*.17-lakeTime*.28))*1.4;float a=abs(sin(p.x*.31+sin(p.y*.23))),b=abs(sin(p.y*.29+cos(p.x*.27)));return pow(1.0-min(a,b),14.0);}
   `;
-  function shaderMaterial(material,key,fragment,normal=''){
+  function shaderMaterial(material,key,fragment,normal='',vertex=''){
     material.onBeforeCompile=shader=>{
       shader.uniforms.lakeTime=time;
-      shader.vertexShader='varying vec2 lakeUv;\n'+shader.vertexShader;
-      shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlakeUv=uv;');
+      shader.vertexShader='attribute float lakeLevel; varying float lakeRing; varying vec2 lakeUv; uniform float lakeTime;\n'+shader.vertexShader;
+      shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nlakeUv=uv; lakeRing=lakeLevel;\n'+vertex);
       shader.fragmentShader=common+shader.fragmentShader;
       shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+fragment);
       if(normal)shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\n'+normal);
     };
-    material.customProgramCacheKey=()=>key;return material;
+    material.customProgramCacheKey=()=>key+'-surf3';return material;
   }
   const sandFragment=`
-    float q=lakeQ(lakeUv),grain=lakeNoise(lakeUv*2.4),dunes=lakeNoise(lakeUv*.055);
-    vec3 dry=vec3(.63,.52,.32),wet=vec3(.26,.41,.32),deep=vec3(.045,.20,.20);
-    vec3 sand=mix(deep,wet,smoothstep(.25,.95,q));sand=mix(sand,dry,smoothstep(.99,1.065,q));
+    float q=lakeRing,grain=lakeNoise(lakeUv*2.4),dunes=lakeNoise(lakeUv*.055);
+    vec3 dry=vec3(.79,.63,.37),wet=vec3(.49,.42,.24),deep=vec3(.035,.19,.24);
+    vec3 sand=mix(deep,vec3(.32,.57,.43),smoothstep(.36,.94,q));
+    sand=mix(sand,wet,smoothstep(.90,1.006,q));sand=mix(sand,dry,smoothstep(1.006,1.058,q));
     sand*=.94+.07*grain+.07*dunes;
     float underwater=1.0-smoothstep(.96,1.01,q);
     sand+=vec3(.06,.11,.095)*caustic(lakeUv)*underwater;
@@ -56,24 +58,48 @@ export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius,m
   `);
   const edge=meshSurface(Array.from({length:9},(_,i)=>1.04+i*.01),q=>bedRadius(q)+.14,edgeMat,'LakeShoreBlend');
   edge.receiveShadow=true;edge.renderOrder=2;
-  const waterMat=shaderMaterial(new T.MeshPhongMaterial({color:0xffffff,transparent:true,opacity:.32,depthWrite:false,side:T.FrontSide,shininess:95,specular:0x9ccdc4}),'clear-lake-water-v1',`
-    float q=lakeQ(lakeUv),wave=sin(lakeUv.x*.11+lakeTime*.6)*sin(lakeUv.y*.13-lakeTime*.45);
-    diffuseColor.rgb=mix(vec3(.025,.26,.29),vec3(.27,.61,.49),smoothstep(.35,1.0,q))*(1.0+.035*wave);
-    float fresnel=pow(1.0-abs(dot(normalize(vNormal),normalize(vViewPosition))),3.0);
-    diffuseColor.a=(.23+.13*(1.0-smoothstep(.55,1.0,q))+.24*fresnel)*(1.0-smoothstep(.985,1.002,q));
-  `,`normal=normalize(normal+vec3(sin(lakeUv.x*.17+lakeTime*.7)*.055,cos(lakeUv.y*.15-lakeTime*.6)*.055,0.0));`);
-  const water=meshSurface(Array.from({length:41},(_,i)=>i/40),()=>waterRadius,waterMat,'LakeWater');water.renderOrder=3;
-  excludeFromOutline(waterMat);
-  const foamMat=shaderMaterial(new T.MeshBasicMaterial({color:0xfff9e9,transparent:true,depthWrite:false,side:T.DoubleSide}),'clear-lake-foam-v1',`
-    float q=lakeQ(lakeUv),noise=lakeNoise(lakeUv*.30),coast=lakeNoise(lakeUv*.055);
-    float phase=fract(lakeTime*.105+coast*.30);
-    float front=.951+phase*.046;
-    float wash=(1.0-smoothstep(.002,.009,abs(q-front+(noise-.5)*.004)))*sin(phase*3.14159);
-    float fringe=1.0-smoothstep(.003,.010,abs(q-.993+(noise-.5)*.005));
-    diffuseColor.a=max(fringe*.78,wash*.60)*(.5+.5*noise)*smoothstep(.15,.55,coast+noise*.3);
+  const swell=`
+    float lakeA=dot(lakeUv,vec2(.083,.19))-lakeTime*1.43+.54*sin(lakeUv.x*.13+lakeTime*.46);
+    float lakeB=dot(lakeUv,vec2(-.17,.081))-lakeTime*.98;
+    float lakeWave=.67*sin(lakeA)+.33*sin(lakeB);
+  `;
+  const waterMat=shaderMaterial(new T.MeshPhongMaterial({transparent:true,depthWrite:false,shininess:85,specular:0x80abae}),'clear-lake-water',swell+`
+    float lakeDepth=1.0-smoothstep(.40,1.0,lakeRing);
+    float lakeFacing=clamp(abs(dot(normalize(vNormal),normalize(vViewPosition))),0.0,1.0);
+    float lakeRim=pow(1.0-lakeFacing,3.0);
+    float ripple=sin(lakeA*3.1+lakeB*.46+lakeTime*1.52);
+    float crest=smoothstep(.76,.98,lakeWave+.115*ripple)*(1.0-smoothstep(.88,.98,lakeRing));
+    vec3 lakeTint=mix(vec3(.082,.68,.57),vec3(.009,.18,.36),lakeDepth);
+    lakeTint*=1.0+.083*lakeWave+.028*ripple;
+    diffuseColor.rgb=mix(lakeTint,vec3(.84,.98,1.0),.53*crest+.38*lakeRim);
+    diffuseColor.a=(.30+.29*lakeDepth+.22*lakeRim+.17*crest)*(1.0-smoothstep(.986,1.0,lakeRing));
+  `,`normal=normalize(normal+vec3(.052*cos(lakeA)+.025*ripple,.048*cos(lakeB),0.0));`,swell+`
+    transformed+=normalize(position)*(.20*lakeWave*(1.0-smoothstep(.82,.95,lakeRing)));
   `);
-  const foam=meshSurface([.935,.955,.975,.99,1.003],()=>waterRadius+.065,foamMat,'LakeFoam');foam.renderOrder=4;
-  excludeFromOutline(foamMat);
+  const water=meshSurface(Array.from({length:65},(_,i)=>i/64),()=>waterRadius,waterMat,'LakeWater');water.renderOrder=3;
+  water.geometry.boundingSphere.radius+=.21;
+  // Separate alpha blending preserves RGB opacity. The opaque outline helper
+  // would force srcAlpha=0 at the end of the fragment shader, hiding both passes.
+  excludeBlendedGrass(waterMat);
+  const foamMat=shaderMaterial(new T.MeshBasicMaterial({transparent:true,depthWrite:false}),'clear-lake-foam',`
+    float coast=lakeNoise(lakeUv*.062);
+    float froth=lakeNoise(lakeUv*.56+vec2(lakeTime*.27,-lakeTime*.19));
+    float tide=lakeTime*1.42+coast*3.4;
+    float lip=.998+.009*sin(tide)+.004*(froth-.5);
+    float behind=lip-lakeRing;
+    float fringe=1.0-smoothstep(.001,.005,abs(behind));
+    float lace=smoothstep(.31,.70,froth)*(1.0-smoothstep(.003,.023,behind));
+    float phase=fract(tide*.159155);
+    float breaker=1.0-smoothstep(.001,.007,abs(lakeRing-(.944+.052*phase+.005*froth)));
+    breaker*=sin(phase*3.141593)*smoothstep(.19,.56,froth);
+    float white=max(breaker,max(fringe*(.61+.39*froth),lace));
+    float wash=smoothstep(-.002,.001,behind)*smoothstep(.965,.993,lakeRing);
+    diffuseColor.rgb=mix(vec3(.18,.68,.62),vec3(.97,1.0,.97),smoothstep(.0,.59,white));
+    diffuseColor.a=max(.32*wash,.88*white*smoothstep(-.004,0.0,behind));
+    if(diffuseColor.a<.005)discard;
+  `);
+  const foam=meshSurface([.935,.95,.965,.98,.99,1,1.005,1.01,1.015],q=>Math.max(waterRadius,bedRadius(q)+.14)+.055,foamMat,'LakeFoam');foam.renderOrder=4;
+  excludeBlendedGrass(foamMat);
   let seed=893;const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const batches=new Map(),positions=[];
   function batch(g,mat,matrix){g.applyMatrix4(matrix);if(!batches.has(mat))batches.set(mat,[]);batches.get(mat).push(g.index?g.toNonIndexed():g);}

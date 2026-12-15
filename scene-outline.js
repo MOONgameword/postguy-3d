@@ -97,8 +97,8 @@ export function createSceneOutline(renderer,{mobile=false}={}) {
   function render(world,view,{overview=false}={}){
     renderer.getDrawingBufferSize(size);
     if(target.width!==size.x||target.height!==size.y)target.setSize(size.x,size.y);
-    // Coverage only needs half resolution; colour/depth remain full resolution.
-    const maskWidth=Math.ceil(size.x/2),maskHeight=Math.ceil(size.y/2);
+    // The broad leaf mask is low frequency; keep colour and depth full resolution.
+    const maskWidth=Math.ceil(size.x/3),maskHeight=Math.ceil(size.y/3);
     if(canopyTarget.width!==maskWidth||canopyTarget.height!==maskHeight){
       canopyTarget.setSize(maskWidth,maskHeight);canopyScratch.setSize(maskWidth,maskHeight);
     }

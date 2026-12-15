@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
-import {installClearLake} from './lake-water.js?v=20261027-water-mask-v2';
+import {installClearLake} from './lake-water.js?v=surf3';
 import {excludeFromOutline} from './outline-mask.js?v=20261027-v2';
 
 // The wooded basin behind Bld_0333, identified against the user's marked view.
@@ -26,6 +26,17 @@ const bedRadius=lakeBedRadius;
 export function lakeMetric(point){const p=coords(point);return metric(p.x,p.y);}
 export function isLakeWater(point){const d=point.dot(LAKE_UP);if(d<=0)return false;const x=600*point.dot(X)/d,z=600*point.dot(Z)/d;return metric(x,z)<1&&!onDock(x,z);}
 function onDock(x,z){return (Math.abs(x-28)<4.4&&z>38.5&&z<100)||(Math.abs(x-28)<11.5&&z>36.5&&z<43.5);}
+
+// World-space radial sample, excluding the moving wash and mostly grassy blend.
+// The visible deck extends a little beyond the narrower swimming exclusion.
+export function beachRadius(p){
+  const d=p.dot(LAKE_UP);
+  if(d<=0)return 0;
+  const x=600*p.dot(X)/d,z=600*p.dot(Z)/d;
+  if(onDock(x,z)||(Math.abs(x-28)<7.5&&z>34&&z<102))return 0;
+  const q=metric(x,z);
+  return q>1.016&&q<1.074?bedRadius(q)+.14:0;
+}
 
 export function createLakeside(city, { includeReeds = false } = {}){
   city.updateMatrixWorld(true);
@@ -62,7 +73,7 @@ export function createLakeside(city, { includeReeds = false } = {}){
   function batch(geo,mat,matrix){if(matrix)geo.applyMatrix4(matrix);if(!batches.has(mat))batches.set(mat,[]);batches.get(mat).push(geo.index?geo.toNonIndexed():geo);}
   function frame(x,z,radius=WATER){const p=lakePoint(x,z,radius),up=p.clone().normalize(),east=X.clone().addScaledVector(up,-X.dot(up)).normalize(),south=new T.Vector3().crossVectors(east,up);return new T.Matrix4().makeBasis(east,up,south).setPosition(p);}
   function box(x,z,r,w,h,d,mat){batch(new T.BoxGeometry(w,h,d),mat,frame(x,z,r));}
-  const clearLake=installClearLake(root,{point:lakePoint,polar,bedRadius,frame,waterRadius:WATER,metric});
+  const clearLake=installClearLake(root,{point:lakePoint,polar,bedRadius,frame,waterRadius:WATER});
   let seed=491;const random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
   // Dock follows the planet curvature; a separate deck is included in ground baking.
   const deck=[];for(let i=0;i<=25;i++){const z=39+i*2.4;const g=new T.BoxGeometry(10,.85,2.17);g.applyMatrix4(frame(28,z,602.1));deck.push(g.toNonIndexed());const support=new T.BoxGeometry(9.6,.35,2.45);support.applyMatrix4(frame(28,z,601.7));deck.push(support.toNonIndexed());}

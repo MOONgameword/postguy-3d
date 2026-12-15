@@ -20,8 +20,8 @@ const GROUND_DIP = THREE.MathUtils.degToRad(10);
 
 export const PALETTES = {
   day: {
-    fog: '#b8d9dc', light: '#fff7ea', skyFill: '#a9c6f5', ground: '#a3b48c', ambient: '#c9d6f0',
-    strength: 1.3, fill: 1.4, ambientStrength: 0.5, exposure: 1.0, elevation: SKY_SUN_ELEVATION,
+    fog: '#c5e1f4', light: '#fff0d6', skyFill: '#b0d5ff', ground: '#c2b991', ambient: '#d1dcf8',
+    strength: 1.39, fill: 1.34, ambientStrength: 0.46, exposure: 1.0, elevation: SKY_SUN_ELEVATION,
   },
   evening: {
     fog: '#e2c8b0', light: '#ffc98a', skyFill: '#a9b6dc', ground: '#86907a', ambient: '#d9d2e6',

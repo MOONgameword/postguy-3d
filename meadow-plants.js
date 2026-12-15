@@ -18,10 +18,10 @@ export function createGrassCards(texture = null, turf = null) {
     const positions=[],uvs=[],normals=[],colors=[];
     const bottom=new T.Color('#8eae55'),top=new T.Color('#d8e992');
     for(let n=0;n<count;n++) {
-      const angle=n*Math.PI/count,dx=Math.cos(angle),dz=Math.sin(angle);
+      const angle=[0,1.20,2.19][n],dx=Math.cos(angle),dz=Math.sin(angle);
       for(const i of [0,1,2,0,2,3]) {
         const [x,y,u,v]=[[-.93,0,0,0],[.93,0,1,0],[.93,1.2705,1,.69],[-.93,1.2705,0,.69]][i];
-        positions.push(x*dx,y,x*dz);uvs.push(u,v);
+        positions.push(x*dx,y*[1,.83,1.13][n],x*dz);uvs.push(n===1?1-u:u,v);
         // Upward-biased normals blend the cards into the turf under sunlight.
         normals.push(0,1,0);
         colors.push(...(y===0?bottom:top).toArray());
@@ -40,7 +40,7 @@ export function createGrassCards(texture = null, turf = null) {
   material.onBeforeCompile = shader => {
     // Both faces use the ground-facing normal, including on instanced cards.
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
-      T.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;',''));
+      '#include <normal_fragment_begin>\nnormal=normalize(vNormal);');
     if (!turf) return;
     Object.assign(shader.uniforms,{turfBase:{value:turf.base},turfNap:{value:turf.nap}});
     shader.vertexShader='varying vec3 grassGroundPosition; varying float grassHeight;\n'+shader.vertexShader;
@@ -50,32 +50,28 @@ export function createGrassCards(texture = null, turf = null) {
         groundVertex=instanceMatrix*groundVertex;
       #endif
       grassGroundPosition=(modelMatrix*groundVertex).xyz;
-      grassHeight=position.y/1.2705;
+      grassHeight=uv.y/.69;
     `);
     shader.fragmentShader='varying vec3 grassGroundPosition; varying float grassHeight; uniform sampler2D turfBase; uniform sampler2D turfNap;\n'+TURF_GLSL+shader.fragmentShader;
-    shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+    shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',`
+      diffuseColor.a*=smoothstep(0.,.10,grassHeight);
+      #include <alphatest_fragment>
       // Same world mapping, palette and grain as City_Grass, sampled at the root.
       vec3 gp=grassGroundPosition;
       vec3 w=pow(abs(normalize(gp)),vec3(4.)); w/=dot(w,vec3(1.));
       vec3 sp=gp/14.;
       vec3 albedo=texture2D(turfBase,sp.yz).rgb*w.x+texture2D(turfBase,sp.xz).rgb*w.y+texture2D(turfBase,sp.xy).rgb*w.z;
-      float lum=dot(albedo,vec3(.2126,.7152,.0722));
-      float rolling=.5+.13*sin(dot(gp,vec3(.019,.027,.013)))+.13*sin(dot(gp,vec3(-.037,.011,.023)));
-      float tone=meadowTone(gp,clamp(.30+lum*1.35+rolling*.22,0.,1.));
+      float tone=meadowTone(gp,albedo);
       float grain=texture2D(turfNap,sp.yz).r*w.x+texture2D(turfNap,sp.xz).r*w.y+texture2D(turfNap,sp.xy).r*w.z;
       vec3 turf=turfColor(tone);
       vec3 groundColor=turf*turfGrainFactor(grain);
-      // Follows the stylized trees' bottom-to-top foliage ramp: roots are exactly
-      // the turf below, then one continuous smooth rise to a tip a little lighter
-      // and warmer than that turf. The tip follows the regional tone, so deep
-      // green patches keep deep green tips and sunny patches go yellow-green.
-      vec3 bladeTip=turfColor(min(1.,tone+.2))*1.05;
-      float rise=smoothstep(.08,1.,grassHeight);
-      diffuseColor.rgb*=mix(groundColor,bladeTip,rise*(2.-rise)*.92);
-      diffuseColor.a*=smoothstep(0.,.12,grassHeight);
+      vec3 bladeMid=turf*vec3(.86,.95,.92);
+      vec3 bladeTip=turfColor(min(1.,tone+.21))*vec3(1.14,1.08,1.04)+vec3(.033,.025,.009);
+      vec3 blade=mix(groundColor,bladeMid,smoothstep(.04,.29,grassHeight));
+      diffuseColor.rgb=mix(blade,bladeTip,smoothstep(.26,.89,grassHeight));
     `);
   };
-  material.customProgramCacheKey=()=> `grass-ground-blend-v10-${!!turf}`;
+  material.customProgramCacheKey=()=> `grass-ground-blend-v11-${!!turf}`;
   return {geometry:cards(3),farGeometry:cards(2),material};
 }
 
@@ -145,10 +141,10 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
   // so the loaded patch is a circle rather than the outline of the 48-unit
   // storage cells. Dense three-card tufts fill nearRange, then thin out smoothly
   // into sparse two-card tufts that fade to nothing at `range`.
-  const nearRange = mobile ? 74 : 90;
+  const nearRange = mobile ? 58 : 74;
   const range = nearRange * 2;
   const densityKeep = model ? .6 : 1;
-  const farRatio = .22 / densityKeep;
+  const farRatio = .15 / densityKeep;
   const capacity = model ? (mobile ? 6800 : 16000) : (mobile ? 28000 : 64000);
   const farCapacity = model ? (mobile ? 4000 : 10000) : 0;
   const uniforms = { meadowTime: { value: 0 }, meadowFocus: { value: new T.Vector3() }, meadowRange: { value: range } };
@@ -167,18 +163,22 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
         float growth = 1. - smoothstep(meadowRange - 28., meadowRange, distance(root, meadowFocus));
         transformed *= growth;
         // Regional height: short cropped lawn in some zones, tall tufts in others.
-        ${base ? 'transformed.y *= mix(.42, 1.85, meadowTall(root));' : ''}
-        transformed.x += sin(meadowTime * 1.35 + root.x * .16 + root.z * .11) * .075 * transformed.y;
+        ${base ? 'transformed.y *= mix(.61, 1.52, meadowTall(root));' : ''}
+        // Project the same breeze onto each tuft's randomly rotated tangent frame.
+        float gust=.072+.079*sin(dot(root,vec3(.109,.047,.076))-meadowTime*1.43)
+                        +.032*sin(dot(root,vec3(-.22,.16,.27))-meadowTime*2.61);
+        vec3 breeze=vec3(.82,.29,.49)*gust;
+        vec2 sway=vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(normalize(instanceMatrix[2].xyz),breeze));
+        transformed.xz+=sway*transformed.y;
       `);
       if (flower) shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
         float size = length(instanceMatrix[0].xyz);
-        float sway = sin(meadowTime * 1.35 + root.x * .16 + root.z * .11) * .1035 * growth;
-        vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(sway, 1.38 * growth, 0., 1.);
+        vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(vec3(sway.x,1.,sway.y)*1.38*growth,1.);
         mvPosition.xy += position.xy * size * growth;
         gl_Position = projectionMatrix * mvPosition;
       `);
     };
-    mat.customProgramCacheKey = () => `meadow-ground-v5-${flower}-${baseKey}`;
+    mat.customProgramCacheKey = () => `meadow-ground-v6-${flower}-${baseKey}`;
     return mat;
   }
   const grassGeometry = model.geometry;
@@ -219,20 +219,30 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
     return farRatio * (1 - smooth(nearRange, range, d));
   }
 
+  // Cache only recently visited cells. Roots are immutable; wind is entirely GPU-side.
+  const slots=mobile?32768:65536,transforms=new Float32Array(slots*16),tags=new Uint32Array(slots);
+  const cellIds=new WeakMap();let serial=0;
+  for(const {data} of cellRecords){cellIds.set(data,serial+1);serial+=data.length/5;}
   function place(mesh, index, data, offset) {
+    const id=cellIds.get(data)+offset/5,slot=id&(slots-1),start=slot*16;
+    if(tags[slot]===id){
+      matrix.fromArray(transforms,start);mesh.setMatrixAt(index,matrix);
+      return (data[offset+3]*127.31+.37)%1;
+    }
     p.fromArray(data, offset);
-    const seed = data[offset + 3];
+    const seed = (data[offset + 3]*127.31+.37)%1;
     up.copy(p).normalize(); q.setFromUnitVectors(axis, up).multiply(yaw.setFromAxisAngle(axis, seed * Math.PI * 2));
-    const size = .68 + seed * .55;
+    const size = .72 + ((seed*17.37)%1) * .41;
     // Sink roots slightly so no sliver appears between blades and sloping land.
     matrix.compose(p.addScaledVector(up, -.08), q, scale.set(size, size, size));
+    matrix.toArray(transforms,start);tags[slot]=id;
     mesh.setMatrixAt(index, matrix);
     return seed;
   }
 
   function update(time, focus) {
     uniforms.meadowTime.value = time; uniforms.meadowFocus.value.copy(focus);
-    if (last.distanceToSquared(focus) < 36) return;
+    if (last.distanceToSquared(focus) < 81) return;
     last.copy(focus);
     let pool = 0, nn = 0, fn = 0;
     const rangeSq = range * range, reachSq = cellReach * cellReach;
@@ -279,7 +289,10 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
     if (farGrass) fgi = emit(farKeys, fn, farCapacity, farGrass);
     poolData.fill(undefined, 0, pool);
     grass.count = gi; if (farGrass) farGrass.count = fgi; stems.count = blooms.count = fi;
-    for (const mesh of [grass, farGrass, stems, blooms]) if (mesh) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [grass, farGrass, stems, blooms]) if (mesh&&mesh.count) {
+      mesh.instanceMatrix.clearUpdateRanges();mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);
+      mesh.instanceMatrix.needsUpdate=true;
+    }
     if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
     if (farGrass?.instanceColor) farGrass.instanceColor.needsUpdate = true;
     if (blooms.instanceColor) blooms.instanceColor.needsUpdate = true;

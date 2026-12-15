@@ -1,30 +1,33 @@
 import * as THREE from 'three';
 import { createIntroModels } from './intro-models.js?v=20261106-start-tap-v3';
-import {createSceneOutline} from './scene-outline.js?v=20261026-canopy-v1';
+import {createSceneOutline} from './scene-outline.js?v=perf3';
 import {loadPanda, PANDA_URL} from './panda-character.js?v=20260930-28';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
-import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=20261123-overview-no-fog-v2';
-import { installNprShading } from './npr-shading.js?v=20261022-01';
+import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=sunny1';
+import { installNprShading } from './npr-shading.js?v=sunny1';
+import { neighborhood, sidewalkRoutes } from './neighbors.js?v=perf3';
+import { installSunnyStreets } from './sunny-streets.js';
+import { createBeachPrints } from './beach-prints.js?v=surf3';
 import { decodeRoadGeometry, installRoadGeometry, installJunctionFurniture } from './road-geometry.js?v=20261014-frontage';
 import { createToonVehicleFleet } from './toon-vehicles.js?v=20261026-distance-v1';
 import { createTrafficLanes } from './traffic-lanes.js?v=20261013-01';
 import { installBuildingRoadLayout } from './building-road-layout.js?v=20261014-frontage';
-import { createLakeside, isLakeWater, lakePoint, LAKE_WATER } from './lakeside.js?v=20261027-water-mask-v2';
+import { createLakeside, isLakeWater, lakePoint, lakePolar, beachRadius, LAKE_WATER } from './lakeside.js?v=surf3';
 import { reduceSceneDensity } from './scene-density.js?v=20261014-clean-sidewalk';
 import { raiseGrassLevel } from './grass-level.js?v=20261021-norock';
 import { createCollisionWorld, sweepSphere } from './collision-world.js?v=20261123-door-mail-v1';
 import { collectDeliverySites, createDeliveryPicker } from './delivery-sites.js?v=20261123-door-mail-v1';
 import { updateTaskMarker } from './task-markers.js?v=20261123-orbit-beacons-v1';
 import { navigationAxes, navigationOffset, distanceArrowRotation, renderHeadingMap } from './navigation-indicators.js?v=20261123-nav-direction-v2';
-import { installSurfaceMaterials } from './surface-materials.js?v=20261021-granite';
+import { installSurfaceMaterials } from './surface-materials.js?v=town2';
 import { createManholes, MANHOLE_TEXTURES } from './manholes.js?v=20261021-02';
 import { installFootbridges, createFootbridgeWalk, FOOTBRIDGE_URL } from './footbridges.js?v=20261021-ramp-v3';
 import { installSoftTerrain, smoothTerrainNormals } from './soft-terrain.js?v=20260929-11';
-import { scatterMeadow, createMeadowPlants, createGrassCards, GRASS_TEXTURE_URL } from './meadow-plants.js?v=20261027-water-mask-v2';
+import { scatterMeadow, createMeadowPlants, createGrassCards, GRASS_TEXTURE_URL } from './meadow-plants.js?v=perf3';
 import { decodeJapanAssets, japanMaterials, installJapanBuildings } from './japan-assets.js?v=20261026-canopy-v1';
-import { decodeAuthoredTree, withLeafCards, installAuthoredTrees, TREE_LEAF_MASK_URL } from './authored-trees.js?v=20261122-leafcards-v1';
+import { decodeAuthoredTree, withLeafCards, installAuthoredTrees, TREE_LEAF_MASK_URL } from './authored-trees.js?v=town2';
 import { installJapanDressing } from './japan-dressing.js?v=20261023-mask-v1';
 import { installStreetComponents } from './street-components.js?v=20261026-no-sidewalk-props-v1';
 import { installFloatingStick } from './floating-stick.js?v=20260929-16';
@@ -35,6 +38,7 @@ import { applyObjectInk, bakeObjectInk } from './object-ink.js?v=20261026-far-gr
 
 let meadowPlants = null;
 let streetDressing = null;
+let sunnyStreets=null,beachPrints=null;
 
 /* ?pc / ?mob 强制切换手机/桌面档：headless 截图和手机档的画质差别很大
    （比如手机档城市不投影），排查画面问题时必须能指定跑哪一档。 */
@@ -71,13 +75,13 @@ const CFG = {
   footRadius: 0.42 * S,
   mountRange: 3.4 * S,
   bikeRadius: 0.7 * S,          // 电动车的碰撞半径
-  shadowSize: IS_MOBILE ? 512 : 2048,
-  shadowSpan: (IS_MOBILE ? 38 : 52) * S,
+  shadowSize: IS_MOBILE ? 512 : 1536,
+  shadowSpan: (IS_MOBILE ? 27 : 39) * S,
   /* 雾要淡、要远：近端往外推，远处的楼才不会一上来就被刷白。
      但远端必须压在 VIEW_ARC 之内（雾把剔除那一下跳变盖住），
      所以放雾必须连着放 VIEW_ARC，两个值一起改。 */
-  fog: IS_MOBILE ? [180, 440] : [240, 570],
-  maxDpr: IS_MOBILE ? 1.25 : 1.75
+  fog: IS_MOBILE ? [134, 440] : [165, 570],
+  maxDpr: IS_MOBILE ? 1.15 : 1.35
 };
 
 const $ = id => document.getElementById(id);
@@ -97,7 +101,7 @@ const state = {
 /* ---------- renderer / scene ---------- */
 if (!/(?:\?|&)nonpr(?:&|$)/.test(location.search)) installNprShading();
 const canvas = $('gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !IS_MOBILE, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, CFG.maxDpr));
 renderer.shadowMap.enabled = !/(\?|&)noshadow/.test(location.search);
 renderer.shadowMap.type = IS_MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -1153,7 +1157,7 @@ function horizonCull(q) {
     if (v && (e.o.userData.assetLod || e.o.userData.treeLod)) {
       const lod = e.o.userData.assetLod || e.o.userData.treeLod;
       _hzP.setFromMatrixPosition(e.o.matrixWorld);
-      const distance = _hzP.distanceToSquared(camera.position), limit = IS_MOBILE ? 105 : 175;
+      const distance = _hzP.distanceToSquared(camera.position), limit = IS_MOBILE ? 85 : 128;
       const threshold = e.o.geometry === lod.far ? limit - 12 : limit + 12;
       e.o.geometry = distance > threshold * threshold ? lod.far : lod.near;
     }
@@ -1499,6 +1503,15 @@ function addXp(n) {
 const pickupMarker = makeMarker(0xff5a4a, '📮');
 const dropMarker = makeMarker(0x38c76a, '🏠');
 let deliverySites=[],deliveryPicker=null,mailboxDisc=null;
+const neighbors=neighborhood(scene,gltfLoader,S,CFG.riderHeight,IS_MOBILE);
+function waitingSpot(site){
+  const forward=fFwd(site.q,new THREE.Vector3()),right=fRight(site.q,new THREE.Vector3());
+  for(const [x,z] of [[1.55,.1],[-1.55,.1],[1.2,.72],[-1.2,.72],[1.09,0],[-1.09,0],[0,1.32]]){
+    const up=site.position.clone().sub(PLANET.C).addScaledVector(right,x*S).addScaledVector(forward,z*S).normalize();
+    const q=frameFromDir(up,forward);
+    if(paveDir(up)&&!driveDir(up)&&!blockedAt(q,1.05))return {q,position:PLANET.C.clone().addScaledVector(up,groundR(up))};
+  }
+}
 dropMarker.visible = false;
 let taskNoticeTimer = 0;
 function showTaskNotice() {
@@ -1508,8 +1521,8 @@ function showTaskNotice() {
   if (!introPreview && state.phase === 'pickup') taskNoticeTimer = setTimeout(() => { bar.hidden = true; }, 4000);
 }
 
-function nextTask() {
-  const site=deliveryPicker.next(focusPos());
+function nextTask(previewSite) {
+  const site=previewSite||deliveryPicker.next(focusPos());
   let mailbox=state.mailboxes[0];
   if(!mailbox){mailbox=makeMailbox(site.q);state.mailboxes.push(mailbox);}
   mailbox.position.copy(site.position);mailbox.quaternion.copy(site.q);mailbox.userData.q=site.q.clone();
@@ -1517,24 +1530,26 @@ function nextTask() {
   if(!mailboxDisc)mailboxDisc=collisionWorld.addDisc(up,.5*S,'ActiveMailbox',PLANET.R);
   else mailboxDisc.up.copy(up);
   state.target=site.position.clone();state.targetQ=site.q.clone();
+  const name=neighbors.arrive(site);
   if(DEBUG)console.info('Doorstep task:',JSON.stringify({phase:state.phase,building:site.id,distance:Math.round(site.distance),position:site.position.toArray()}));
   if (state.phase === 'pickup') {
     placeMarker(pickupMarker, state.targetQ);
     dropMarker.visible = false;
     $('taskTitle').textContent = '新的信件';
-    $('taskDesc').textContent = '去建筑门前的红色邮箱领取信件';
+    $('taskDesc').textContent = name ? `到红色邮箱旁，帮${name}寄一封信` : '去建筑门前的红色邮箱领取信件';
     $('taskIcon').textContent = '📮';
   } else {
     placeMarker(dropMarker, state.targetQ);
     pickupMarker.visible = false;
     $('taskTitle').textContent = '送信中';
-    $('taskDesc').textContent = '把信送到绿色光柱下的门前邮箱';
+    $('taskDesc').textContent = name ? `把信送给绿色光柱旁的${name}` : '把信送到绿色光柱下的门前邮箱';
     $('taskIcon').textContent = '✉️';
   }
   showTaskNotice();
 }
 
 function reachTarget() {
+  neighbors.greet();
   if (state.phase === 'pickup') {
     state.parcel++;
     state.phase = 'deliver';
@@ -2027,6 +2042,7 @@ function updateCamera(dt) {
 }
 
 function updateMarkers(dt, time) {
+  neighbors.update(dt,time,focusPos(),scenicView,camera);
   [pickupMarker, dropMarker].forEach(m => {
     if (!m.visible) return;
     m.userData.ring.rotation.z += dt * 1.6;
@@ -2057,9 +2073,27 @@ function fitStage() {
   if (h > 0 && h !== stageH) { stageH = h; stage.style.height = h + 'px'; return true; }
   return false;
 }
+let renderScale=1,frameBudget=0,frameCount=0,slowWindows=0,fastWindows=0;
+function adjustResolution(raw){
+  if(bench||introPreview||document.hidden||raw>.25)return;
+  frameBudget+=raw;frameCount++;
+  if(frameBudget<1.5)return;
+  const fps=frameCount/frameBudget;frameCount=frameBudget=0;
+  slowWindows=fps<47?slowWindows+1:0;fastWindows=fps>57?fastWindows+1:0;
+  if(slowWindows<2&&fastWindows<6)return;
+  const next=clamp(renderScale+(slowWindows>=2?-.1:.05),.75,1);
+  slowWindows=fastWindows=0;
+  if(Math.abs(next-renderScale)>.01){renderScale=next;resize();}
+}
 function resize() {
   fitStage();
+  if(DEBUG&&new URLSearchParams(location.search).has('bench1080')){
+    renderer.setPixelRatio(1);renderer.setSize(1920,1080,false);
+    camera.aspect=16/9;camera.updateProjectionMatrix();return;
+  }
   const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+  const ratio=Math.min(devicePixelRatio,CFG.maxDpr,Math.sqrt((IS_MOBILE?1200000:2350000)/(w*h)))*renderScale;
+  if(Math.abs(renderer.getPixelRatio()-ratio)>.001)renderer.setPixelRatio(ratio);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -2083,11 +2117,28 @@ function countDrawn(o, acc) {
 /* 太阳、天空、云都得跟着「当地的上方」走，否则跑到星球侧面时
    阳光会从地下打上来、天空渐变会横过来。 */
 const _lpU = new THREE.Vector3(), _lpN = new THREE.Vector3(), _lpE = new THREE.Vector3();
+const bench=DEBUG&&new URLSearchParams(location.search).has('bench');
+let benchStart=0,benchDone=false;
+const samples=[],draws=[];
+function measureFrame(time,raw){
+  if(benchDone)return;
+  if(!benchStart)benchStart=time;
+  if(time-benchStart<3)return;
+  samples.push(raw*1000);draws.push(renderer.info.render.calls);
+  if(time-benchStart<11)return;
+  samples.sort((a,b)=>a-b);draws.sort((a,b)=>a-b);
+  const out=document.createElement('div');out.id='benchResult';
+  out.textContent=`BENCH ${canvas.width}x${canvas.height} fps=${(1000*samples.length/samples.reduce((a,b)=>a+b,0)).toFixed(1)} p95=${samples[Math.floor(samples.length*.95)].toFixed(1)}ms calls=${draws[draws.length>>1]} rigs=${scene.children.filter(o=>o.name.startsWith('Neighbor_')).length}`;
+  out.textContent+=` p99=${samples[Math.floor(samples.length*.99)].toFixed(1)}ms max=${samples.at(-1).toFixed(1)}ms slow=${samples.filter(ms=>ms>25).length} dist=${Math.round((state.odo||0)/S)}m`;
+  out.style.cssText='position:fixed;left:0;top:34%;z-index:9999;background:#152936;color:white;font:14px monospace;max-width:100%;overflow-wrap:anywhere';document.body.append(out);benchDone=true;
+}
 function loop() {
   requestAnimationFrame(loop);
   if (fitStage()) resize();
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const raw=clock.getDelta(),dt = Math.min(raw, 0.05);
   const time = clock.elapsedTime;
+  if(bench)measureFrame(time,raw);
+  adjustResolution(raw);
   if (!introPreview) {
     if (state.onBike) updatePlayer(dt);
     else updateFoot(dt);
@@ -2102,6 +2153,7 @@ function loop() {
   fUp(focusFrame(), _lpU);
   horizonCull(focusFrame());
   streetDressing?.update(camera.position,scenicView||introPreview);
+  sunnyStreets?.update(camera.position,scenicView||introPreview);
   _lpN.copy(YAXIS).addScaledVector(_lpU, -YAXIS.dot(_lpU));
   if (_lpN.lengthSq() < 1e-6) fFwd(focusFrame(), _lpN);
   _lpN.normalize();
@@ -2110,6 +2162,7 @@ function loop() {
   atmosphere.update(camera, fp, _lpU, _lpE, _lpN);
   updateSeeds(time, fp, _lpU, _lpE, _lpN);
   lakeside?.update(time);
+  beachPrints?.update(time,walker.position,!introPreview&&!scenicView&&!state.onBike&&!foot.air&&!foot.swimming&&foot.speed>.2);
   if (meadowPlants) {
     meadowPlants.setVisible(!scenicView);
     if (!scenicView) meadowPlants.update(time, fp);
@@ -2136,7 +2189,7 @@ function loop() {
       if (driveAt(c.q, LANE_R)) carOn++;
       carWhy[c.why || '-'] = (carWhy[c.why || '-'] || 0) + 1;
     }
-    $('dbg').textContent = `draw=${r.calls} tri=${(r.triangles / 1000) | 0}k fps=${(1 / Math.max(dt, 0.001)) | 0}\n` +
+    $('dbg').textContent = `draw=${r.calls} tri=${(r.triangles / 1000) | 0}k fps=${(1 / Math.max(raw, 0.001)) | 0}\n` +
       `R=${groundR(_lpU).toFixed(1)}/${PLANET.R.toFixed(0)} 方位=${(frameBearing(focusFrame()) * 57.3).toFixed(0)}°` +
       ` ${state.onBike ? '骑车' : '步行 ' + boy.cur} 地平线内=${state.hzOn}/${horizon.length}\n` +
       `提交=${cd.n} 分组=${cd.g} 投影=${cd.s} 速=${(focusSpeed() * 3.6).toFixed(0)} 撞=${state.hits || 0}` +
@@ -2291,11 +2344,12 @@ async function boot() {
     fetchAsset('./assets/japan/props-v1.bin'),fetchAsset('./assets/japan/props-v1.json'),
     fetchAsset('./assets/japan/dressing-layout-v2.json'),loadTex('./assets/japan/props-atlas-v1.png')
   ]);
-  streetDressing=installJapanDressing(city,
-    decodeJapanAssets(dressingBytes,JSON.parse(new TextDecoder().decode(dressingManifest))),
-    japanMaterials(dressingAtlas,'props'),JSON.parse(new TextDecoder().decode(dressingLayout)),{mobile:IS_MOBILE});
+  const sunnyProps=decodeJapanAssets(dressingBytes,JSON.parse(new TextDecoder().decode(dressingManifest)));
+  sunnyStreets=installSunnyStreets(city,JSON.parse(new TextDecoder().decode(dressingLayout)),sunnyProps,{mobile:IS_MOBILE});
+  streetDressing=installJapanDressing(city,sunnyProps,japanMaterials(dressingAtlas,'props'),sunnyStreets.layout,{mobile:IS_MOBILE});
   if(DEBUG)console.info('Japan street dressing:',JSON.stringify(streetDressing.stats));
   bakeGround(city);
+  beachPrints=createBeachPrints(scene,PLANET.C,paveDir,S);
   await new Promise(r => setTimeout(r, 16));
 
   setProgress(0.6, '计算碰撞地图…');
@@ -2421,6 +2475,15 @@ async function boot() {
     }
     if (best) state.q.copy(best.q);
   }
+  const beachView=DEBUG&&new URLSearchParams(location.search).has('beach');
+  if(beachView){
+    for(let i=0;i<64;i++){
+      const a=1.9+i*Math.PI/32;
+      const p=lakePoint(...lakePolar(a,1.049),601),up=p.clone().sub(PLANET.C).normalize();
+      const q=frameFromDir(up,lakePoint(...lakePolar(a,.91)).sub(p));
+      if(beachRadius(p)&&!paveDir(up)&&!blockedAt(q,2*S)){state.q.copy(q);break;}
+    }
+  }
   atmosphere.orientSun(state.q);
   state.gr = undefined;
   syncBody(player, state.q, 0, state, 1);
@@ -2455,8 +2518,16 @@ async function boot() {
   await new Promise(r => setTimeout(r, 16));
 
   initTraffic(IS_MOBILE ? 4 : 6);
+  const routes=sidewalkRoutes(trafficLanes,PLANET.C,(up,forward)=>{
+    if(!paveDir(up)||driveDir(up)||blockedDir(up))return null;
+    const q=frameFromDir(up,forward);
+    if(blockedAt(q,1.15))return null;
+    return {q,position:framePos(q,.025,new THREE.Vector3())};
+  });
+  const population=neighbors.populate(deliverySites,waitingSpot,routes);
+  if(DEBUG)console.info('Town',population,sunnyStreets.stats);
   if(DEBUG)console.info('Toon traffic models:',JSON.stringify(traffic.map(c=>({name:c.mesh.userData.vehicleName,alive:c.alive}))));
-  if (/(\?|&)foot/.test(location.search)) dismount();
+  if (beachView||/(\?|&)foot/.test(location.search)) dismount();
   if (DEBUG && new URLSearchParams(location.search).has('pandatest')) {
     const { verifyPandaGame } = await import('./tools/panda-game-check.js');
     verifyPandaGame({T:THREE,foot,state,boy,walker,player,PLANET,S,CFG,keys,camera,
@@ -2465,7 +2536,23 @@ async function boot() {
   }
 
   syncHud();
-  nextTask();
+  const preview=DEBUG&&new URLSearchParams(location.search).get('neighbors');
+  nextTask(preview&&deliverySites.find(s=>neighbors.kind(s)===preview));
+  if(preview){
+    const dir=fFwd(state.targetQ,new THREE.Vector3());
+    const up=state.target.clone().sub(PLANET.C).addScaledVector(dir,5.5*S).normalize();
+    state.q.copy(frameFromDir(up,dir.negate()));state.speed=0;state.gr=undefined;
+    syncBody(player,state.q,0,state,1);updateCamera(1);
+    const badge=document.createElement('small');badge.textContent=`常驻 ${population.homes} · 散步 ${population.walkers}`;
+    badge.style.cssText='position:absolute;bottom:4px;left:45%;color:white;background:#253a39cc;padding:3px;z-index:999;pointer-events:none';
+    stage.appendChild(badge);
+  }
+  if(bench&&new URLSearchParams(location.search).has('ridebench')){
+    const lane=trafficLanes.lanes.reduce((a,b)=>a.length>b.length?a:b);
+    trafficLanes.sample({path:lane.id,distance:16},new THREE.Vector3(),state.q);
+    state.gr=undefined;syncBody(player,state.q,0,state,1);updateCamera(1);gasOn=true;
+    setTimeout(()=>{gasOn=false;},12000);
+  }
   if(DEBUG&&new URLSearchParams(location.search).has('mailtest')){
     const {verifyDoorstepTasks}=await import('./tools/verify-doorstep-game.js');
     verifyDoorstepTasks({state,player,PLANET,collisionWorld,nextTask,framePos,frameFromDir,syncBody,updateCamera});

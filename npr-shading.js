@@ -13,7 +13,7 @@ import * as THREE from 'three';
 // litAt sits well below the flat-ground value (sun ≈23° → N·L ≈ 0.39): grass
 // cards use the radial "up" normal, so gentle hillsides must stay in the lit band
 // too or the lawn and the blades standing on it would split into two tones.
-export const NPR = { shade: 0.46, mid: 0.78, midAt: 0.0, litAt: 0.12, soft: 0.022 };
+export const NPR = { shade: 0.48, mid: 0.76, midAt: -0.032, litAt: 0.12, soft: 0.075 };
 
 const f = v => v.toFixed(4);
 const DOT_NL = 'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );';
@@ -46,5 +46,5 @@ float nprRamp( const in float x ) {
   const shadowCall = /directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap\[ i \], ([^;]*?) \) : 1\.0;/;
   if (!shadowCall.test(C.lights_fragment_begin)) throw new Error('NPR patch: lights_fragment_begin changed');
   C.lights_fragment_begin = C.lights_fragment_begin.replace(shadowCall,
-    'nprShadowValue = ( directLight.visible && receiveShadow ) ? smoothstep( 0.4, 0.6, getShadow( directionalShadowMap[ i ], $1 ) ) : 1.0;');
+    'nprShadowValue = ( directLight.visible && receiveShadow ) ? smoothstep( 0.14, 0.86, getShadow( directionalShadowMap[ i ], $1 ) ) : 1.0;');
 }

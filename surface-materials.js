@@ -5,10 +5,10 @@ import * as THREE from 'three';
 export const TURF_GLSL = `
 vec3 turfColor( float tone ) {
   // deep cool green -> fresh green -> sunny yellow-green
-  return tone < .5 ? mix( vec3( .08, .27, .04 ), vec3( .15, .41, .05 ), tone * 2. )
-                   : mix( vec3( .15, .41, .05 ), vec3( .33, .59, .07 ), tone * 2. - 1. );
+  return tone < .5 ? mix( vec3(.055,.236,.098), vec3(.166,.422,.105), tone * 2. )
+                   : mix( vec3(.166,.422,.105), vec3(.402,.604,.134), tone * 2. - 1. );
 }
-float turfGrainFactor( float grain ) { return .48 + 1.05 * grain; }
+float turfGrainFactor( float grain ) { return .81 + .38 * grain; }
 // World-space meadow regions shared by the lawn and the grass blades, so a
 // patch of deep green or sunny yellow-green turf carries matching blades, and
 // tall-grass zones line up with the darker, lusher ground under them.
@@ -20,10 +20,13 @@ float meadowNoise( vec3 x ) {
               mix( mix( meadowHash( i + vec3( 0, 0, 1 ) ), meadowHash( i + vec3( 1, 0, 1 ) ), f.x ),
                    mix( meadowHash( i + vec3( 0, 1, 1 ) ), meadowHash( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
 }
-float meadowPatch( vec3 p ) { return smoothstep( .25, .75, meadowNoise( p / 26. ) * .65 + meadowNoise( p / 9. + 7.3 ) * .35 ); }
-float meadowTall( vec3 p ) { return smoothstep( .32, .68, meadowNoise( p / 15. + vec3( 19.1, 3.7, 11.4 ) ) * .7 + meadowNoise( p / 6. + 4.1 ) * .3 ); }
-float meadowTone( vec3 p, float tone ) {
-  return clamp( tone * .55 + .27 + ( meadowPatch( p ) - .5 ) * .5 - ( meadowTall( p ) - .5 ) * .1, 0., 1. );
+float meadowTall( vec3 p ) { return smoothstep(.27,.73,meadowNoise(p/8.5+4.1)); }
+float meadowTone( vec3 p, vec3 albedo ) {
+  float lum=dot(albedo,vec3(.2126,.7152,.0722));
+  float lush=meadowTall(p);
+  float field=meadowNoise(p/32.+vec3(.2,1.8,4.6));
+  float wash=smoothstep(.32,.69,field+.14*(.5-lush));
+  return clamp(.49+.49*(wash-.5)+.19*(.5-lush)+.65*(lum-.17),0.,1.);
 }
 `;
 
@@ -60,10 +63,7 @@ function surfaceMaterial(name, base, detail, { color, period, strength, grass = 
         vec3 surfaceAlbedo = texture2D(surfaceBase, sp.yz).rgb * surfaceWeight.x
           + texture2D(surfaceBase, sp.xz).rgb * surfaceWeight.y
           + texture2D(surfaceBase, sp.xy).rgb * surfaceWeight.z;
-        ${grass ? `float grassLight = dot(surfaceAlbedo, vec3(.2126,.7152,.0722));
-        float rollingColor = .5 + .13 * sin(dot(surfacePosition, vec3(.019,.027,.013)))
-          + .13 * sin(dot(surfacePosition, vec3(-.037,.011,.023)));
-        float grassTone = meadowTone(surfacePosition, clamp(.30 + grassLight * 1.35 + rollingColor * .22, 0., 1.));
+        ${grass ? `float grassTone = meadowTone(surfacePosition,surfaceAlbedo);
         vec3 meadowColor = turfColor(grassTone);
         float slope = dot(normalize(surfaceWorldNormal), surfaceUp);
         float meadowCover = smoothstep(.50, .84, slope);
@@ -99,7 +99,7 @@ function surfaceMaterial(name, base, detail, { color, period, strength, grass = 
       outgoingLight += vec3(.035,.055,.009) * nap * meadowCover;
       #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => `planet-surface-v6-${grass ? 'grass' : 'stone'}`;
+  material.customProgramCacheKey = () => `planet-surface-v7-${grass ? 'grass' : 'stone'}`;
   return material;
 }
 

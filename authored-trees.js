@@ -9,10 +9,15 @@ export const TREE_LEAF_MASK_URL='./assets/trees/tree-leaves03-v1.png';
 export function withLeafCards(asset) {
   const source=asset.near,p=source.attributes.position,n=source.attributes.normal;
   const faces=[],a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();let area=0;
+  const crown=new T.Box3();
   for(let i=0;i<p.count;i+=3)if(source.attributes.outlineAllowed.getX(i)>1.5){
     a.fromBufferAttribute(p,i);b.fromBufferAttribute(p,i+1);c.fromBufferAttribute(p,i+2);
+    crown.expandByPoint(a).expandByPoint(b).expandByPoint(c);
     area+=b.sub(a).cross(c.sub(a)).length()*.5;faces.push({i,area});
   }
+  const origin=crown.getCenter(new T.Vector3()),extent=crown.getSize(new T.Vector3());
+  const metric=extent.clone().multiply(extent).max(new T.Vector3(.001,.001,.001));
+  const radial=new T.Vector3(),shade=new T.Vector3();
   function build(base,count,size) {
     let seed=73921;const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
     const pos=[],norm=[],uv=[],mask=[];
@@ -28,14 +33,20 @@ export function withLeafCards(asset) {
       const i=faces[low].i,r=Math.sqrt(random()),s=random(),weights=[1-r,r*(1-s),r*s];
       center.set(0,0,0);normal.set(0,0,0);
       for(let j=0;j<3;j++){center.addScaledVector(a.fromBufferAttribute(p,i+j),weights[j]);normal.addScaledVector(a.fromBufferAttribute(n,i+j),weights[j]);}
-      normal.normalize();center.addScaledVector(normal,-.018);
+      // Preserve lobe tangents but light the whole crown as a rounded volume.
+      radial.subVectors(center,origin).divide(metric).normalize();
+      if(radial.lengthSq()<.001)radial.set(0,1,0);
+      normal.normalize();
+      if(normal.dot(radial)<0)normal.negate();
+      normal.lerp(radial,.28).normalize();center.addScaledVector(normal,-.012);
       tangent.set(0,1,0);if(Math.abs(normal.y)>.95)tangent.set(1,0,0);
       tangent.cross(normal).normalize().applyAxisAngle(normal,random()*Math.PI*2);bitangent.crossVectors(normal,tangent).normalize();
-      const radius=size*(.85+random()*.3);
-      // A shared outward normal keeps the front/back of a card in one toon band.
+      const radius=size*(.88+random()*.32);
       for(const [x,y] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){
         point.copy(center).addScaledVector(tangent,x*radius).addScaledVector(bitangent,y*radius);
-        pos.push(point.x,point.y,point.z);norm.push(normal.x,normal.y,normal.z);uv.push((x+1)*.5,(y+1)*.5);mask.push(2);
+        shade.subVectors(point,origin).divide(metric).normalize().lerp(normal,.38);
+        shade.y+=.105;shade.normalize();
+        pos.push(point.x,point.y,point.z);norm.push(shade.x,shade.y,shade.z);uv.push((x+1)*.5,(y+1)*.5);mask.push(2);
       }
     }
     const g=new T.BufferGeometry();
@@ -56,10 +67,11 @@ function cutoutLeaves(material,texture) {
     shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntreeLeafUv=uv;');
     shader.fragmentShader='uniform sampler2D treeLeafMask; varying vec2 treeLeafUv;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(treeLeafUv.x>=0. && texture2D(treeLeafMask,treeLeafUv).r<.45)discard;');
-    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',T.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;','normal *= treeLeafUv.x>=0. ? 1.0 : faceDirection;'));
+    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
+      if(treeLeafUv.x>=0.) normal=normalize(vNormal);`);
   };
   material.side=T.DoubleSide;material.shadowSide=T.DoubleSide;
-  material.customProgramCacheKey=()=> 'tree2-leafcards-v1-'+material.type;
+  material.customProgramCacheKey=()=> 'tree2-leafcards-v2-'+material.type;
   return material;
 }
 
@@ -86,6 +98,9 @@ export function authoredTreeMaterial(palettes,leafMask=null) {
   const material=new T.MeshLambertMaterial({name:'Tree2_AuthoredToon'});
   const vec=c=>`vec3(${c.map(x=>x.toFixed(7)).join(',')})`;
   material.onBeforeCompile=shader=>{
+    shader.vertexShader='varying float crownHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      crownHeight=smoothstep(.35,1.,position.y);`);
+    shader.fragmentShader='varying float crownHeight;\n'+shader.fragmentShader;
     // Recreate the Blend's Shader-to-RGB colour ramp in the game renderer.
     // Normals and the scene sun drive discrete authored colours, not a baked light texture.
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -95,7 +110,11 @@ export function authoredTreeMaterial(palettes,leafMask=null) {
       #endif
       vec3 treeColor;
       if(vOutlineAllowed>1.5) {
-        treeColor=treeLight<-.12?${vec(palettes.canopy[0])}:treeLight<.25?${vec(palettes.canopy[1])}:treeLight<.65?${vec(palettes.canopy[2])}:${vec(palettes.canopy[3])};
+        float lightBand=treeLight*.84+.27*crownHeight;
+        treeColor=mix(${vec(palettes.canopy[0])},${vec(palettes.canopy[1])},smoothstep(-.44,-.16,lightBand));
+        treeColor=mix(treeColor,${vec(palettes.canopy[2])},smoothstep(.06,.32,lightBand));
+        treeColor=mix(treeColor,${vec(palettes.canopy[3])}+vec3(.069,.037,-.012),smoothstep(.53,.78,lightBand));
+        treeColor+=vec3(.012,.024,.014)+vec3(.057,.055,.009)*crownHeight*smoothstep(.68,1.06,lightBand);
       } else {
         treeColor=treeLight<.05?${vec(palettes.bark[0])}:treeLight<.5?${vec(palettes.bark[1])}:${vec(palettes.bark[2])};
       }
