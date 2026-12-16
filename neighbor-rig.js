@@ -1,13 +1,16 @@
 import * as T from 'three';
 
-// Landmarks in the three untransformed GLB meshes (+Y up, +Z forward).
+// Landmarks in the untransformed GLB meshes (+Y up, +Z forward).
 // sx/sy/sz: shoulder; ex: elbow; hx/hy/hz: hip; ay/az: ankle.
 const landmarks = {
+  beaver:{sx:.142,sy:.559,sz:-.021,ex:.286,hx:.095,hy:.27,hz:-.007,ay:.077,az:.002,neck:.625,drop:1.19},
   bear: {sx:.166, sy:.56, sz:0, ex:.272, hx:.10, hy:.265, hz:-.01, ay:.079, az:-.01, neck:.635, drop:1.23},
   fox:  {sx:.145, sy:.525, sz:-.027, ex:.251, hx:.076, hy:.26, hz:-.019, ay:.075, az:-.024, neck:.60, drop:1.28},
   frog: {sx:.218, sy:.524, sz:-.014, ex:.308, hx:.089, hy:.277, hz:.015, ay:.085, az:.032, neck:.612, drop:1.12}
 };
 const cache = new WeakMap();
+const foxTail = {y:.323, z:-.116};
+const beaverTail = {y:.31,z:-.105};
 const {smoothstep, lerp, clamp} = T.MathUtils;
 
 // One immutable geometry per source/species. Share positions, UVs, normals and
@@ -28,7 +31,23 @@ function weightedGeometry(base, spec) {
     const x = Math.abs(p.getX(i)), y = p.getY(i), z = p.getZ(i);
     // Bone order: pelvis, chest, head, then arm/elbow/thigh/knee/foot per side.
     const side = p.getX(i) < 0 ? 3 : 8, k = i * 4;
-    const sleeveTop = spec === landmarks.bear ? .642 : spec === landmarks.frog ? .609 : .594;
+    if (spec === foxTail || spec === beaverTail) {
+      // Pin the embedded base to the pelvis; blend into the two trailing joints.
+      const depth = spec.z-z;
+      const swing = smoothstep(depth, .012, .085), tip = smoothstep(depth, .105, .235);
+      indices[k+1] = 13; indices[k+2] = 14;
+      weights[k] = 1-swing; weights[k+1] = swing-tip; weights[k+2] = tip;
+      continue;
+    }
+    // The beaver's left bracelet rises above the head cutoff in bind pose.
+    // Finish the elbow blend before the beads so the whole wrist moves as one.
+    if (spec === landmarks.beaver && p.getX(i) >= ex-.048 && y>.48 && y<.65) {
+      const lower=smoothstep(x,ex-.048,.30);
+      indices[k]=side; indices[k+1]=side+1;
+      weights[k]=1-lower; weights[k+1]=lower;
+      continue;
+    }
+    const sleeveTop = spec === landmarks.bear ? .642 : spec === landmarks.beaver ? .616 : spec === landmarks.frog ? .609 : .594;
     if (y >= neck - .013 && (x < sx-.015 || y > sleeveTop)) {
       const head = smoothstep(y, neck - .013, neck + .018);
       indices[k] = 1; indices[k+1] = 2;
@@ -82,12 +101,15 @@ export function rigNeighbor(source, id) {
     const foot = joint(knee, 'Foot'+tag, 0, -length, 0);
     limbs.push({sign, arm, elbow, thigh, knee, foot});
   }
+  const tailSpec=id==='fox'?foxTail:id==='beaver'?beaverTail:null;
+  const tail = tailSpec && joint(pelvis, 'TailBase', 0, tailSpec.y-hy, tailSpec.z-hz);
+  const tip = tail && joint(tail, 'TailTip', 0, id==='beaver'?-.146:-.086, -.167);
   root.updateMatrixWorld(true);
   const skeleton = new T.Skeleton(bones);
   let height = 0;
   source.traverse(node => {
     if (!node.isMesh) return;
-    const g = weightedGeometry(node.geometry, spec);
+    const g = weightedGeometry(node.geometry, tail && /^(Fox|Beaver)Tail$/.test(node.name) ? tailSpec : spec);
     height = Math.max(height, g.boundingBox.max.y);
     const mesh = new T.SkinnedMesh(g, node.material);
     mesh.name = node.name; mesh.castShadow = mesh.receiveShadow = true;
@@ -110,6 +132,10 @@ export function rigNeighbor(source, id) {
     const angle = .48*stride;
     // Cancel the planted ankle's vertical arc.
     pelvis.position.y = hy - 2*length*(1-Math.cos(angle));
+    if (tail) {
+      tail.rotation.set(.025*breath + .065*walk*lift, .055*glance + (id==='beaver'?.21:.34)*stride, 0);
+      tip.rotation.set(.038*glance + .075*stride, .055*breath + .20*walk*Math.sin(phase-.8), 0);
+    }
     chest.position.y = .367-hy + .005*breath;
     chest.rotation.set(.018*breath + .055*walk, .10*stride, .019*glance + .035*walk*lift);
     head.rotation.set(.035*Math.sin(time*2.1)-.035*walk, .14*glance-.065*stride, -.03*glance-.08*wave);

@@ -1,9 +1,9 @@
 import * as T from 'three';
-import {rigNeighbor} from './neighbor-rig.js';
+import {rigNeighbor} from './neighbor-rig.js?v=beaver-wrist1';
 
-const cast=[['bear','泰迪熊'],['fox','小狐狸'],['frog','小青蛙']];
+const cast=[['bear','泰迪熊'],['fox','小狐狸'],['frog','小青蛙'],['beaver','小河狸']];
 export function neighborhood(scene,loader,S,height,mobile){
-  const homes=new Map(),people=[],sources=new Map(),pool=[[],[],[]];
+  const homes=new Map(),people=[],sources=new Map(),pool=cast.map(()=>[]);
   const delta=new T.Vector3(),inv=new T.Quaternion();
   let active,now=0,nextScan=-1,lastOverview=false;
   const nearby=[],frustum=new T.Frustum(),pv=new T.Matrix4(),probe=new T.Sphere(),scanPos=new T.Vector3();
@@ -19,9 +19,12 @@ export function neighborhood(scene,loader,S,height,mobile){
   const shade=new T.Mesh(new T.PlaneGeometry(1.56*S,.93*S),new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false}));
   shade.rotation.x=-Math.PI/2;shade.position.y=.025*S;
   function populate(sites,spotFor,routes){
-    for(const [id] of cast)loader.loadAsync(`./assets/neighbors/${id}.glb`).then(g=>sources.set(id,g.scene)).catch(e=>console.warn(id,e));
+    for(const [id] of cast){
+      const asset=id==='fox'?'fox-tail-v2':id;
+      loader.loadAsync(`./assets/neighbors/${asset}.glb`).then(g=>sources.set(id,g.scene)).catch(e=>console.warn(id,e));
+    }
     function add(spot,route){
-      const i=people.length,kind=i%3;
+      const i=people.length,kind=i%cast.length;
       const p={...spot,kind,id:cast[kind][0],route,phase:(i*.61803398875%1)*18,wave:-10,near:false,yaw:0};
       people.push(p);return p;
     }

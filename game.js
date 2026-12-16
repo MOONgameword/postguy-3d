@@ -7,7 +7,7 @@ import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=sunny1';
 import { installNprShading } from './npr-shading.js?v=sunny1';
-import { neighborhood, sidewalkRoutes } from './neighbors.js?v=perf3';
+import { neighborhood, sidewalkRoutes } from './neighbors.js?v=animals4';
 import { installSunnyStreets } from './sunny-streets.js';
 import { createBeachPrints } from './beach-prints.js?v=surf3';
 import { decodeRoadGeometry, installRoadGeometry, installJunctionFurniture } from './road-geometry.js?v=20261014-frontage';
