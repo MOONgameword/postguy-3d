@@ -6,6 +6,7 @@ import {excludeFromOutline,excludeBlendedGrass} from './outline-mask.js?v=202610
 // transparent water; the foam pass is drawn last. No screen-size render targets.
 export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius}){
   const time={value:0},N=192;
+  const reflections={enabled:{value:0},centers:{value:Array.from({length:3},()=>new T.Vector3())},axes:{value:Array.from({length:3},()=>new T.Vector3())}};
   function meshSurface(rings,radius,material,name){
     const p=[],uv=[],normals=[],levels=[],indices=[];
     for(let j=0;j<rings.length;j++)for(let i=0;i<N;i++){
@@ -69,14 +70,49 @@ export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius})
     float lakeRim=pow(1.0-lakeFacing,3.0);
     float ripple=sin(lakeA*3.1+lakeB*.46+lakeTime*1.52);
     float crest=smoothstep(.76,.98,lakeWave+.115*ripple)*(1.0-smoothstep(.88,.98,lakeRing));
-    vec3 lakeTint=mix(vec3(.082,.68,.57),vec3(.009,.18,.36),lakeDepth);
+    vec3 lakeTint=mix(vec3(.029,.37,.47),vec3(.006,.118,.32),lakeDepth);
     lakeTint*=1.0+.083*lakeWave+.028*ripple;
-    diffuseColor.rgb=mix(lakeTint,vec3(.84,.98,1.0),.53*crest+.38*lakeRim);
-    diffuseColor.a=(.30+.29*lakeDepth+.22*lakeRim+.17*crest)*(1.0-smoothstep(.986,1.0,lakeRing));
+    diffuseColor.rgb=mix(lakeTint,vec3(.84,.98,1.0),.24*crest+.09*lakeRim);
+    diffuseColor.a=(.66+.19*lakeDepth+.08*lakeRim+.04*crest)*(1.0-smoothstep(.986,1.0,lakeRing));
   `,`normal=normalize(normal+vec3(.052*cos(lakeA)+.025*ripple,.048*cos(lakeB),0.0));`,swell+`
     transformed+=normalize(position)*(.20*lakeWave*(1.0-smoothstep(.82,.95,lakeRing)));
   `);
   const water=meshSurface(Array.from({length:65},(_,i)=>i/64),()=>waterRadius,waterMat,'LakeWater');water.renderOrder=3;
+  const baseCompile=waterMat.onBeforeCompile;
+  waterMat.onBeforeCompile=shader=>{
+    baseCompile(shader);
+    shader.uniforms.trainOn=reflections.enabled;
+    shader.uniforms.coaches=reflections.centers;
+    shader.uniforms.rails=reflections.axes;
+    shader.fragmentShader='uniform vec3 coaches[3],rails[3]; uniform float trainOn;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      vec3 surfacePoint=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;
+      vec3 surfaceUp=normalize(surfacePoint);
+      float waveNoise=lakeNoise(lakeUv*vec2(.57,2.7)+vec2(lakeTime*.35,-lakeTime*.76));
+      vec3 waterRay=reflect(normalize(surfacePoint-cameraPosition),surfaceUp);
+      float shimmer=smoothstep(.78,.94,waveNoise)*(.26+.3*crest);
+      outgoingLight=mix(min(outgoingLight,vec3(1.6)),lakeTint*vec3(.54,1.,1.34),.76)+vec3(.72,.91,1.)*shimmer;
+      if(trainOn>.5&&distance(surfacePoint,coaches[1])<100.){
+        for(int car=0;car<3;car++){
+          vec3 coachUp=normalize(coaches[car]);
+          vec3 side=normalize(cross(coachUp,rails[car]));
+          vec3 origin=surfacePoint-coaches[car];
+          float lateral=dot(origin,side);
+          float approach=dot(waterRay,side);
+          if(abs(approach)<.04||lateral*approach>=0.)continue;
+          float travel=(sign(lateral)*3.4-lateral)/approach;
+          if(travel<0.||travel>75.)continue;
+          vec3 hit=origin+waterRay*travel;
+          float along=dot(hit,rails[car])+(waveNoise-.5)*2.3;
+          float level=dot(hit,coachUp)+(waveNoise-.5)*1.65;
+          if(abs(along)>12.||level<0.||level>10.)continue;
+          vec3 paint=level<1.6||level>9.?vec3(.035,.071,.093):vec3(.46,.059,.043);
+          if(level>4.&&level<8.6)paint=fract((along+12.)/3.3)>.13?vec3(.048,.142,.21):vec3(.88,.68,.38);
+          outgoingLight=mix(outgoingLight,paint,(.85-.31*waveNoise)*(1.-smoothstep(5.,10.,level)));
+          break;
+        }
+      }
+      #include <opaque_fragment>`);
+  };
   water.geometry.boundingSphere.radius+=.21;
   // Separate alpha blending preserves RGB opacity. The opaque outline helper
   // would force srcAlpha=0 at the end of the fragment shader, hiding both passes.
@@ -144,5 +180,5 @@ export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius})
   }
   for(const [material,geos]of batches){const mesh=new T.Mesh(mergeGeometries(geos),material);mesh.name=material===grassMat?'LakeSeagrass':'LakeCoral';root.add(mesh);for(const g of geos)g.dispose();}
   root.userData.underwaterPlants=positions;
-  return {stats:{seagrassClumps:grassClumps,corals,waterTransparent:true},update(t){time.value=t;}};
+  return {reflections,stats:{seagrassClumps:grassClumps,corals,waterTransparent:true},update(t){time.value=t;}};
 }

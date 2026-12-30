@@ -298,13 +298,20 @@ export function installSunnyStreets(city, layout, variants, {mobile=false}={}) {
   });
   const color=new T.Color();
   let next=0, previous;
-  function update(cameraPosition,overview=false,now=performance.now()) {
-    if (now<next && previous===overview) return;
+  const volume=new T.Frustum(),projection=new T.Matrix4(),boundsProbe=new T.Sphere(),lastRotation=new T.Quaternion();
+  function update(cameraPosition,overview=false,now=performance.now(),camera=null) {
+    if (now<next && previous===overview && (!camera||Math.abs(lastRotation.dot(camera.quaternion))>.998)) return;
     next=now+120; previous=overview;
+    if(camera){
+      lastRotation.copy(camera.quaternion);
+      volume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    }
     let changed=false;
     for (const g of groups) {
       const limit=(mobile?125:195)+(g.on?12:0);
-      const on=!overview && g.house.visible && g.position.distanceToSquared(cameraPosition)<limit*limit;
+      boundsProbe.center.copy(g.position);
+      boundsProbe.radius=42;
+      const on=!overview && g.house.visible && g.position.distanceToSquared(cameraPosition)<limit*limit && (!camera||volume.intersectsSphere(boundsProbe));
       if (on!==g.on) { changed=true; g.on=on; }
     }
     if (!changed) return;
@@ -322,6 +329,8 @@ export function installSunnyStreets(city, layout, variants, {mobile=false}={}) {
     for (const mesh of batches) {
       mesh.visible=mesh.count>0;
       if (!mesh.visible) continue;
+      mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0,mesh.count*16);
       mesh.instanceMatrix.needsUpdate=true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
       else offsets.needsUpdate=true;

@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as T from 'three';
+import {loadCity} from './load-city.mjs';
+import {buildRoundedJunctions} from '../rounded-junctions.js';
+import {createRoadQuery} from './road-plan-utils.mjs';
+import {installTestTerrain} from './install-test-terrain.mjs';
+import {createLakeside,lakeMetric} from '../lakeside.js';
+import {installTestJapanBuildings,loadTestJapan} from './install-test-japan.mjs';
+import {decodeAuthoredTree,installAuthoredTrees,withLeafCards} from '../authored-trees.js';
+import {installRoadGeometry,decodeRoadGeometry,installJunctionFurniture} from '../road-geometry.js';
+import {reduceSceneDensity} from '../scene-density.js';
+import {raiseGrassLevel} from '../grass-level.js';
+import {createTrafficLanes} from '../traffic-lanes.js';
+import {installBlocks,blockPoint,gardenLinks} from '../districts.js';
+import {createCollisionWorld,footprintKey,decodeFootprints} from '../collision-world.js';
+import {deflateSync} from 'node:zlib';
+import {installJapanDressing} from '../japan-dressing.js';
+const read=name=>JSON.parse(fs.readFileSync('assets/'+name));
+const {city,road,center}=loadCity(),plan=buildRoundedJunctions(road),onRoad=createRoadQuery(plan);
+const {blocks,placements}=read('japan/districts-v4.json');
+assert.equal(plan.corridors.length,15);
+assert.deepEqual(plan.mainPath,[4,0,3,5,9]);
+installRoadGeometry(city,decodeRoadGeometry(fs.readFileSync('assets/roads-rounded-v16.bin')));
+installTestTerrain(city);
+installJunctionFurniture(city,read('junction-furniture-v4.json'));
+createLakeside(city);
+reduceSceneDensity(city);
+installTestJapanBuildings(city,placements);
+installBlocks(city,blocks);
+raiseGrassLevel(city);
+const trees=withLeafCards(decodeAuthoredTree(fs.readFileSync('assets/trees/tree2-v1.bin'),read('trees/tree2-v1.json')));
+installAuthoredTrees(city,trees);
+const layout=read('japan/dressing-layout-v4.json');
+assert.ok(layout.placements.every(item=>!/^SM_(carton|entrance_fence|bucket|broom_stick)/.test(item.asset)));
+const dressing=installJapanDressing(city,loadTestJapan('props'),{material:new T.MeshLambertMaterial()},layout);
+const rocks=[];
+city.traverse(mesh=>{if(/^Rock_/.test(mesh.name))rocks.push(mesh);});
+for(const rock of rocks)rock.removeFromParent();
+const world=createCollisionWorld(city,center);
+const lanes=createTrafficLanes(read('traffic-lanes-v1.json'),center);
+const point=new T.Vector3(),rotation=new T.Quaternion(),issues=new Set();
+let samples=0,walk=0,alleys=0;
+function check(location,radius,area){
+  for(const name of world.explain(location.sub(center).normalize(),radius))issues.add(area+' '+name);
+}
+for(const path of lanes.paths){
+  for(let distance=0;distance<path.length;distance+=3){
+    lanes.sample({path:path.id,distance},point,rotation);
+    for(const x of [-4.5,0,4.5])for(const z of [-9,0,9]){
+      check(new T.Vector3(x,0,z).applyQuaternion(rotation).add(point),.4,'road');
+      samples++;
+    }
+  }
+}
+for(const route of plan.corridors)for(const sign of [-1,1]){
+  for(let along=route.start+.01;along<route.end-.01;along+=3/600){
+    check(route.at(along,sign*(route.arm.half+7.5),602.87),1.26,'walk');
+    walk++;
+  }
+}
+for(const [index,block] of blocks.entries()){
+  for(let depth=0;depth<=48;depth+=2){
+    if(block.type==='grove'&&depth>18&&depth<46)continue;
+    check(blockPoint(block,block.entry,depth),2.1,'entry'+index);alleys++;
+  }
+  if(block.type==='grove')for(let angle=0;angle<Math.PI*2;angle+=.1){
+    check(blockPoint(block,13*Math.cos(angle),32+13*Math.sin(angle)),2.1,'roundabout'+index);alleys++;
+  }
+  for(let lateral=-66;lateral<=66;lateral+=2){check(blockPoint(block,lateral,48),2.1,'lane'+index);alleys++;}
+}
+const links=gardenLinks(blocks);
+for(const [index,path] of links.entries()){
+  for(let distance=-path.width/2;distance<path.width/2;distance+=2){
+    const probe=blockPoint(path,distance,0);
+    assert.ok(!onRoad(probe,true)&&lakeMetric(probe)>1.1,'link over road or lake');
+    check(probe,2.1,'connector'+index);
+    alleys++;
+  }
+}
+console.log('Links',links.length);
+for(const building of placements){
+  const mesh=city.getObjectByName(building.name);
+  const box=mesh.geometry.boundingBox;
+  for(const col of [box.min.x,box.max.x])for(const depth of [box.min.z,box.max.z]){
+    const corner=new T.Vector3(col,0,depth).applyMatrix4(mesh.matrixWorld);
+    assert.ok(!onRoad(corner)&&lakeMetric(corner)>1.1,building.name);
+  }
+}
+console.log({buildings:placements.length,blocks:blocks.length,dressing:dressing.stats.placements,samples,walk,alleys,issues:issues.size,errors:[...issues].slice(0,30)});
+assert.equal(issues.size,0);
+if(process.argv.includes('--bake')){
+  const objects=new Map();
+  city.traverse(mesh=>objects.set(mesh.name,mesh));
+  const fixed=world.shapes.filter(shape=>/^(Bld_Japan_|Street_JapanCollider_|Tree_)/.test(shape.name));
+  const rows=fixed.map(shape=>[footprintKey(objects.get(shape.name)),{...shape,mask:Array.from(shape.mask)}]);
+  const packed=deflateSync(JSON.stringify(rows));
+  const decoded=decodeFootprints(packed);
+  for(const [key,shape] of rows)assert.deepEqual(Array.from(decoded.get(key).mask),shape.mask);
+  fs.writeFileSync('assets/japan/footprints-v4.bin',packed);
+  console.log('Checked footprints',rows.length,packed.length);
+}

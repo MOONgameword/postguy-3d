@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {unzlibSync} from './vendor/libs/fflate.module.js';
 
 const CELL = 0.45;
 const BODY_HEIGHT = 5.4;
@@ -119,13 +120,33 @@ export function footprintBlocked(shape, dir, radius = 0) {
   return false;
 }
 
-export function createCollisionWorld(root, center = new THREE.Vector3()) {
+export function footprintKey(mesh){
+  const positions=(mesh.userData.collisionGeometry||mesh.geometry).attributes.position;
+  return [mesh.name,mesh.userData.japanAsset,positions.count,...mesh.matrixWorld.elements.map(value=>Math.round(value*10000))].join('/');
+}
+
+export function decodeFootprints(bytes){
+  const rows=JSON.parse(new TextDecoder().decode(unzlibSync(new Uint8Array(bytes))));
+  const records=new Map();
+  for(const [key,shape] of rows){
+    if(shape.cell!==CELL||shape.mask.length!==shape.width*shape.height)continue;
+    for(const field of ['up','east','north'])shape[field]=new THREE.Vector3().copy(shape[field]);
+    shape.mask=Uint8Array.from(shape.mask);
+    records.set(key,shape);
+  }
+  return records;
+}
+
+export function createCollisionWorld(root, center = new THREE.Vector3(),cache=null) {
   const shapes = [], bins = new Map(), discs = [];
+  let cached=0;
   root.updateMatrixWorld(true);
   const key = (x, y, z) => `${x},${y},${z}`;
   root.traverse(mesh => {
     if (!mesh.isMesh || !OBSTACLE.test(mesh.name) || mesh.userData.__outline) return;
-    const shape = buildFootprint(mesh, center);
+    const saved=cache?.get(footprintKey(mesh));
+    if(saved)cached++;
+    const shape = saved||buildFootprint(mesh, center);
     if (shape) { shape.walkable = !!mesh.userData.walkable; shapes.push(shape); }
   });
   for (const shape of shapes) {
@@ -150,7 +171,7 @@ export function createCollisionWorld(root, center = new THREE.Vector3()) {
   }
   return {
     shapes,
-    stats: { objects: shapes.length, occupiedCells: shapes.reduce((n, s) => n + s.occupied, 0), cellSize: CELL, bodyHeight: BODY_HEIGHT },
+    stats: { objects: shapes.length, cached, occupiedCells: shapes.reduce((n, s) => n + s.occupied, 0), cellSize: CELL, bodyHeight: BODY_HEIGHT },
     blocked: query,
     explain(dir, radius = 0) { const names = []; query(dir, radius, names); return names; },
     addDisc(up, radius, name = 'PlacedProp', distance = 600) { const disc={ up: up.clone().normalize(), radius, name, distance };discs.push(disc);return disc; },

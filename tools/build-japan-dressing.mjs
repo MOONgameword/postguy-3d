@@ -1,5 +1,6 @@
 // Additive art pass. Never writes the building, road or terrain assets.
 import fs from 'node:fs';
+import {installBlocks,insideBlock,walkLevel,blockPoint} from '../districts.js';
 import {poleSockets} from './japan-pole-sockets.mjs';
 import * as T from '../vendor/three.module.js';
 import {loadCity} from './load-city.mjs';
@@ -18,7 +19,10 @@ const {city,road}=loadCity(),plan=buildRoundedJunctions(road),onRoad=createRoadQ
 const roads=fs.readFileSync('assets/roads-rounded-v16.bin');installRoadGeometry(city,decodeRoadGeometry(roads));
 installTestTerrain(city);installJunctionFurniture(city,read('assets/junction-furniture-v4.json'));
 createLakeside(city);reduceSceneDensity(city);
-const {placements}=installTestJapanBuildings(city);raiseGrassLevel(city);installTestJapanTrees(city);
+const districts=process.argv.includes('--districts')?read('assets/japan/districts-v4.json'):null;
+const {placements}=installTestJapanBuildings(city,districts?.placements);
+if(districts)installBlocks(city,districts.blocks);
+raiseGrassLevel(city);installTestJapanTrees(city);
 const rocks=[];city.traverse(o=>{if(/^Rock_/.test(o.name))rocks.push(o)});rocks.forEach(o=>o.removeFromParent());
 const baseCollision=createCollisionWorld(city);
 const variants=loadTestJapan('props'),byName=new Map(variants.map(v=>[v.name,v]));
@@ -31,6 +35,7 @@ const records=[],occupied=[],used=new Map(),counts={},rejects={};
 const fail=why=>{rejects[why]=(rejects[why]||0)+1;return null;};
 const WALK=602+2.6/3;
 function groundRadius(p){
+ if(districts?.blocks.some(block=>insideBlock(block,p)))return walkLevel;
  if(onRoad(p,true))return WALK;
  ray.set(p.clone().normalize().multiplyScalar(900),p.clone().normalize().negate());
  return ray.intersectObject(terrain,false)[0]?.point.length()||602.5;
@@ -38,10 +43,12 @@ function groundRadius(p){
 function frame(p,forward){const up=p.clone().normalize(),z=forward.clone().projectOnPlane(up).normalize(),x=V().crossVectors(up,z).normalize();return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x,up,z));}
 function add(name,position,quaternion,scale,category,{ground=false,solid=false,detail=false,allowBuilding=false,allowRoad=false,anchor=null,overlap=false}={}){
  // Shop advertising, freestanding boards and street sign panels are removed.
- if(/^SM_(sign|board_|sticker_|warning_panel|cloth_storefront)/.test(name))return null;
+ if(districts&&name==='SM_bush_01')return null;
+ if(category!=='market'&&/^SM_(sign|board_|sticker_|warning_panel|cloth_storefront)/.test(name))return null;
  const v=byName.get(name);if(!v)throw Error('Missing '+name);
  scale=typeof scale==='number'?[scale,scale,scale]:scale;
  const p=position.clone();if(ground)p.setLength(groundRadius(p)+.025);
+ if(category==='service-pockets'&&districts?.blocks.some(block=>insideBlock(block,p,5)))return fail('reserved-court');
  const m=new T.Matrix4().compose(p,quaternion,V(...scale));
  let box=v.near.boundingBox;
  if(name.startsWith('SM_utility_pole')){
@@ -121,15 +128,11 @@ for(let i=0;i<buildings.length;i++){
  // Keep a central entrance opening. Ground items use the outermost 1.5 m
  // of a 5 m sidewalk; all heights are projected onto the existing paving.
  const edge=w*.36;
- place(cycle(plants,i),-edge,0,front+.38,{ground:true,solid:true,scale:.85});
- if(residential){
-  place(i%2?'SM_bicycle':'SM_mofa_vehicle',edge,0,front+.6,{ground:true,solid:true,scale:.8,yaw:0});
-  place(cycle(['SM_broom_stick','SM_bucket',...list('carton')],Math.floor(i/20)),-edge+.7,0,front+.35,{ground:true,scale:.8,detail:true});
- }else{
-  const item=i%3===0?cycle(vending,i/3):cycle(boards,Math.floor(i/3)+i);
-  const size=byName.get(item).size;
-  place(item,edge,0,front+size[2]*.45+.08,{ground:true,solid:true,scale:.9});
-  if(i%4===0)place(cycle(trash,i/4),edge-1,0,front+.4,{ground:true,solid:true,scale:.75});
+ if(residential||source.includes('traditional')){
+  place(cycle(list('plants_box'),i),-edge,0,front+.42,{ground:true,solid:true,scale:.86});
+ }
+ if(source.includes('convenience')){
+  place('SM_vendingmachine_01',edge,0,front+.49,{ground:true,solid:true,scale:.91});
  }
  // Utility details on the upper facade, distributed instead of pasted onto
  // every window. Larger fittings already authored into the building stay.
@@ -139,7 +142,7 @@ for(let i=0;i<buildings.length;i++){
  if(i%2===0&&h>8)wall(cycle(list('airconditioner'),i/2),w*.35,Math.min(h-2,7.3),{scale:.85});
  if(i%7===0)wall(cycle(list('ventilation'),i/7),-w*.36,3.8,{scale:.8});
  // Residential rear/side gardens use free grass, with low fencing and openings.
- if(residential||i%9===0){
+ if(!districts&&residential){
   const fence=cycle(list('fence_'),i),side=box.max.x+1.5;
   for(let k=0;k<2;k++)place(fence,side,0,back+1+k*2.4,{ground:true,solid:true,scale:.9,yaw:Math.PI/2,category:'gardens'});
   place(cycle(['SM_wall_flowerbed','SM_bush_01',...list('plants_box')],Math.floor(i/20)),side-.5,0,back+1,{ground:true,solid:true,scale:.9,category:'gardens'});
@@ -160,7 +163,7 @@ for(let i=0;i<buildings.length;i++){
    place(cycle(list('bottle_drink'),k),x+.27,1.13,front-2.15,{scale:.8,detail:true});
   }
   for(const [k,name] of ['SM_soysauce','SM_chopsticks','SM_plate_wooden_01','SM_knife_01','SM_knife_02','SM_pot01','SM_pot02','SM_trowel_01'].entries())place(name,-1.6+k*.48,1.13,front-2.2,{scale:.7,detail:true});
- }else if(!residential&&!apartment&&i%3===1){
+ }else if(!districts&&!residential&&!apartment&&i%3===1){
   // A small side terrace, outside the primary walking strip.
   const x=box.min.x-1.4,z=front-1.5;
   place(cycle(['SM_table_01','SM_table_shop'],i),x,0,z,{ground:true,solid:true,scale:.8,category:'terraces'});
@@ -172,6 +175,25 @@ for(let i=0;i<buildings.length;i++){
 
 // Crossarms run across the road; conductors run along it. Each endpoint is
 // an actual transformed insulator socket, including the planet curvature.
+for(const block of districts?.blocks||[]){
+ const facing=new T.Quaternion(...block.frame);
+ const mirror=block.flipped;
+ for(const side of [-1,1]){
+  for(const depth of (block.type==='market'||block.type==='arcade'?[61,70,79]:[9,18,27,36,61,70,79])){
+   const spot=blockPoint(block,side*71,depth);
+   const rotation=frame(spot,blockPoint(block,0,depth).sub(spot));
+   const fence=['homes','garden','grove'].includes(block.type)?'SM_wall_fence':'SM_wall_flowerbed';
+   add(fence,spot,rotation,[2.84,2.05,2.15],'boundary',{ground:true,solid:true});
+  }
+ }
+ if(block.parking){
+  const [x,depth]=block.parking;
+  const rack=add('SM_bikestand',blockPoint(block,x-2.3,depth),facing,2.6,'bike-rack',{ground:true,solid:true});
+  if(rack)for(const side of [-1,1]){
+   add('SM_bicycle',blockPoint(block,x,depth+side*1.52),facing,2.52,'bike-rack',{ground:true,solid:true,overlap:true});
+  }
+ }
+}
 const sockets=new Map(list('utility_pole').map(name=>[name,poleSockets(byName.get(name))]));
 for(const [ci,c] of plan.corridors.entries())for(const sign of [-1,1]){
  const poles=[];let k=0;
@@ -219,7 +241,7 @@ const services=[
 ];
 let serviceIndex=0;
 for(const [ci,c] of plan.corridors.entries()){
- if(serviceIndex>=services.length)break;
+ if(districts||serviceIndex>=services.length)break;
  for(let s=c.start+.08;s<c.end-.08&&serviceIndex<services.length;s+=.14){
   const p=c.at(s,c.arm.outer+13,WALK);if(lakeMetric(p)<1.7||baseCollision.blocked(p.clone().normalize(),12))continue;
   const q=frame(p,c.at(s,0,WALK).sub(p)),items=services[serviceIndex];let placed=0;
@@ -246,6 +268,7 @@ for(let i=0;i<buildings.length;i+=4){
 const report={wires:wires.length,poles:poleConnections.length,placements:records.length,assetTypes:used.size,available:variants.length,categories:counts,rejected:rejects,
  used:[...used].sort((a,b)=>a[0].localeCompare(b[0])).map(([name,count])=>({name,count})),
  unused:variants.filter(v=>!used.has(v.name)).map(v=>v.name)};
-fs.writeFileSync('assets/japan/dressing-layout-v2.json',JSON.stringify({version:2,placements:records,wires,poleConnections}));
-fs.writeFileSync('assets/japan/dressing-report-v2.json',JSON.stringify(report,null,2));
+const version=districts?4:2;
+fs.writeFileSync('assets/japan/dressing-layout-v'+version+'.json',JSON.stringify({version,placements:records,wires,poleConnections}));
+fs.writeFileSync('assets/japan/dressing-report-v'+version+'.json',JSON.stringify(report,null,2));
 console.log(JSON.stringify({...report,used:undefined},null,2));

@@ -81,43 +81,83 @@ const smooth = (a, b, x) => T.MathUtils.smoothstep(x, a, b);
 
 // Sample the final terrain triangles, so roots follow both the hills and lake cut.
 // Keep only positions; a fixed-size set of GPU instances draws the nearby region.
-export function scatterMeadow(planet, allowed = () => true) {
-  planet.updateWorldMatrix(true, false);
-  const geo = planet.geometry, pos = geo.attributes.position, bins = new Map();
-  const a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
-  const ab = new T.Vector3(), ac = new T.Vector3(), n = new T.Vector3(), p = new T.Vector3(), up = new T.Vector3();
-  let seed = 291201, count = 0, flowers = 0;
-  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-  const read = (v, i) => v.fromBufferAttribute(pos, geo.index ? geo.index.getX(i) : i).applyMatrix4(planet.matrixWorld);
-  for (let i = 0; i < (geo.index?.count ?? pos.count); i += 3) {
-    read(a, i); read(b, i + 1); read(c, i + 2);
-    n.crossVectors(ab.subVectors(b, a), ac.subVectors(c, a));
-    const area = n.length() * .5; n.normalize();
-    up.copy(a).add(b).add(c).normalize();
-    if (Math.abs(n.dot(up)) < .86) continue;
-    const attempts = Math.floor(area * 1.4 + random());
-    for (let j = 0; j < attempts; j++) {
-      const u = Math.sqrt(random()), v = random();
-      p.copy(a).multiplyScalar(1 - u).addScaledVector(b, u * (1 - v)).addScaledVector(c, u * v);
-      const patch = .5 + .5 * Math.sin(p.x * .057 + Math.sin(p.z * .034) * 2) * Math.cos(p.y * .051 - p.z * .027);
-      if (random() > .45 + .55 * patch || lakeMetric(p) < 1.13) continue;
-      up.copy(p).normalize();
-      if (!allowed(p, up)) continue;
-      const patchWave=Math.sin(p.x*.31+p.z*.18)*Math.cos(p.z*.25-p.y*.22);
-      const flower=random()<.032+.205*smooth(.15,.84,patchWave)+.056*smooth(.5,.91,patch);
-      const k = key(Math.floor(p.x / CELL), Math.floor(p.y / CELL), Math.floor(p.z / CELL));
-      if (!bins.has(k)) bins.set(k, []);
-      bins.get(k).push(p.x, p.y, p.z, random(), flower ? 1 : 0);
-      count++; if (flower) flowers++;
+export function scatterMeadow(planet,allowed=()=>true){
+  planet.updateWorldMatrix(true,false);
+  const geometry=planet.geometry,vertices=geometry.attributes.position;
+  const world=planet.matrixWorld.clone(),bins=new Map();
+  const first=new T.Vector3(),second=new T.Vector3(),third=new T.Vector3();
+  const delta=new T.Vector3(),normal=new T.Vector3(),point=new T.Vector3(),up=new T.Vector3();
+  const read=(target,index)=>target.fromBufferAttribute(vertices,geometry.index?geometry.index.getX(index):index).applyMatrix4(world);
+  for(let index=0;index<(geometry.index?.count??vertices.count);index+=3){
+    read(first,index);read(second,index+1);read(third,index+2);
+    point.copy(first).add(second).add(third).multiplyScalar(1/3);
+    const col=Math.floor(point.x/CELL),row=Math.floor(point.y/CELL),layer=Math.floor(point.z/CELL);
+    const id=key(col,row,layer);
+    if(!bins.has(id))bins.set(id,{indices:[],center:new T.Vector3((col+.5)*CELL,(row+.5)*CELL,(layer+.5)*CELL),data:null});
+    bins.get(id).indices.push(index);
+  }
+  const cellRecords=[...bins.values()];
+  function populate(record){
+    const data=[];
+    let seed=0;
+    const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+    for(const index of record.indices){
+      read(first,index);read(second,index+1);read(third,index+2);
+      normal.subVectors(second,first).cross(delta.subVectors(third,first));
+      const area=normal.length()*.5;
+      if(Math.abs(normal.normalize().dot(up.copy(first).normalize()))<.86)continue;
+      seed=Math.imul(index+7941,2654435761)>>>0;
+      const attempts=Math.floor(area*1.4+random());
+      for(let attempt=0;attempt<attempts;attempt++){
+        const radius=Math.sqrt(random()),angle=random();
+        point.copy(first).multiplyScalar(1-radius).addScaledVector(second,radius*(1-angle)).addScaledVector(third,radius*angle);
+        const patch=.5+.5*Math.sin(point.x*.057+Math.sin(point.z*.034)*2)*Math.cos(point.y*.051-point.z*.027);
+        if(random()>.45+.55*patch||lakeMetric(point)<1.13||!allowed(point,up.copy(point).normalize()))continue;
+        const wave=Math.sin(point.x*.16+point.z*.12+Math.cos(point.y*.08))*Math.cos(point.z*.154-point.y*.13);
+        const cluster=smooth(.34,.89,wave)*smooth(.29,.68,patch);
+        const flower=random()<.002+.41*cluster;
+        data.push(point.x,point.y,point.z,random(),flower?1:0);
+      }
+    }
+    return new Float32Array(data);
+  }
+  return {cellRecords,populate,stats:{cells:cellRecords.length}};
+}
+
+function shrubCards(){
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=256;
+  const brush=canvas.getContext('2d');
+  let seed=129;
+  const random=()=>((seed=Math.imul(seed,16807)>>>0)/4294967296);
+  for(let index=0;index<330;index++){
+    const angle=random()*Math.PI*2,radial=Math.sqrt(random());
+    const x=128+Math.cos(angle)*radial*110,y=139+Math.sin(angle)*radial*101;
+    const light=1-y/256;
+    brush.fillStyle='hsl('+(81+random()*29)+', '+(28+random()*28)+'%, '+(13+54*light+random()*11)+'%)';
+    brush.beginPath();
+    brush.ellipse(x,y,6+random()*9,10+random()*12,angle+random(),0,Math.PI*2);
+    brush.fill();
+  }
+  const texture=new T.CanvasTexture(canvas);
+  texture.colorSpace=T.SRGBColorSpace;
+  const geometry=new T.BufferGeometry(),points=[],uv=[],normals=[];
+  for(let card=0;card<3;card++){
+    const angle=card*Math.PI/3;
+    for(const corner of [0,1,2,0,2,3]){
+      const col=corner===1||corner===2?1:0,row=corner>1?1:0;
+      points.push((col*2-1)*Math.cos(angle),row*2-1,(col*2-1)*Math.sin(angle));
+      uv.push(col,row);normals.push(0,1,0);
     }
   }
-  for (const [k, values] of bins) bins.set(k, new Float32Array(values));
-  const cellRecords = [];
-  for (const [cellKey, data] of bins) {
-    const [x,y,z] = cellKey.split(',').map(Number);
-    cellRecords.push({ data, center: new T.Vector3((x + .5) * CELL, (y + .5) * CELL, (z + .5) * CELL) });
-  }
-  return { bins, cellRecords, stats: { roots: count, flowers, cells: bins.size } };
+  geometry.setAttribute('position',new T.Float32BufferAttribute(points,3));
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geometry.setAttribute('normal',new T.Float32BufferAttribute(normals,3));
+  const material=new T.MeshStandardMaterial({map:texture,side:T.DoubleSide,alphaTest:.44,roughness:.93});
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(vNormal);');
+  };
+  return {geometry,material};
 }
 
 function meadowAtlas(){
@@ -197,23 +237,28 @@ export function treeGardens(scene,city,allowed){
     tree.getWorldPosition(center);
     normal.copy(center).normalize();
     const turns=mobileHash(center);
-    for(let cluster=0;cluster<3;cluster++){
+    const groups=tree.userData.courtHeight?3:1+Math.floor(Math.abs(Math.sin(turns))*3);
+    for(let cluster=0;cluster<groups;cluster++){
       lateral.set(1,0,0).applyQuaternion(tree.getWorldQuaternion(object.quaternion));
       lateral.applyAxisAngle(normal,turns+cluster*2.35);
-      const point=center.clone().addScaledVector(lateral,3.6+cluster*.63);
-      if(!allowed(point.clone().normalize()))continue;
-      for(let leaf=0;leaf<5;leaf++){
-        const radius=1.25+Math.sin(turns+leaf*2)*.5;
-        object.position.copy(point).addScaledVector(normal,.35+radius*.2).addScaledVector(lateral,(leaf-2)*.81);
+      const court=tree.userData.courtHeight;
+      const point=center.clone().addScaledVector(lateral,court?1.65:3.6+cluster*.63);
+      if(!court&&!allowed(point.clone().normalize()))continue;
+      for(let leaf=0;leaf<3;leaf++){
+        const radius=(court?1.52:2.2)+Math.sin(turns+leaf*2+cluster)*.48;
+        object.position.copy(point).addScaledVector(normal,.35+radius*.2).addScaledVector(lateral,(leaf-1)*1.27);
         object.quaternion.setFromUnitVectors(axis,normal);
-        object.scale.set(radius*1.15,radius,radius*1.1);
+        object.scale.set(radius*1.28,radius*(.83+.23*Math.sin(turns+cluster)),radius*1.12);
         object.updateMatrix();
-        foliage.push({matrix:object.matrix.clone(),center:point,color:[0x337358,0x568f48,0x86ad50,0x4b9161,0x80ac48][leaf]});
+        const palette=Math.sin(turns+cluster*.43)<-.63?[0xffbf56,0xffd68b,0xffb87d]:[0xb6ecce,0xfff1c6,0xd7ffef];
+        foliage.push({matrix:object.matrix.clone(),center:point,color:palette[leaf]});
       }
     }
   });
   function mobileHash(point){return point.x*.31+point.z*.51;}
-  const mesh=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),new T.MeshLambertMaterial({flatShading:true}),foliage.length);
+  const {geometry,material}=shrubCards();
+  const mesh=new T.InstancedMesh(geometry,material,foliage.length);
+  mesh.name="ShrubCards";
   mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
   scene.add(mesh);
   const previous=new T.Vector3(Infinity,0,0),tint=new T.Color();
@@ -237,12 +282,12 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
   // so the loaded patch is a circle rather than the outline of the 48-unit
   // storage cells. Dense three-card tufts fill nearRange, then thin out smoothly
   // into sparse two-card tufts that fade to nothing at `range`.
-  const nearRange = mobile ? 58 : 74;
-  const range = nearRange * 2;
+  const nearRange = mobile ? 66 : 86;
+  const range = mobile ? 166 : 212;
   const densityKeep = model ? .7 : 1;
-  const farRatio = .15 / densityKeep;
+  const farRatio = .105 / densityKeep;
   const capacity = model ? (mobile ? 6800 : 16000) : (mobile ? 28000 : 64000);
-  const farCapacity = model ? (mobile ? 4000 : 10000) : 0;
+  const farCapacity = model ? (mobile ? 5200 : 12400) : 0;
   const uniforms = { meadowTime: { value: 0 }, meadowFocus: { value: new T.Vector3() }, meadowRange: { value: range } };
   function material(flower = false, base = null) {
     const mat = base || (flower ? new T.MeshBasicMaterial({ color: 0xffffff, side: T.DoubleSide })
@@ -312,7 +357,7 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
   const poolData = new Array(poolSize), poolOffset = new Int32Array(poolSize);
   const nearKeys = new Float64Array(poolSize), farKeys = new Float64Array(poolSize);
   const INDEX_BITS = 2 ** 22;
-  const cellReach = range + CELL * .87;
+  const cellReach = range + CELL * .87 + 22;
 
   // Density relative to the stored roots: full inside 75% of nearRange, easing
   // down to farRatio at nearRange, then linearly to zero at range.
@@ -324,7 +369,7 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
   // Cache only recently visited cells. Roots are immutable; wind is entirely GPU-side.
   const slots=mobile?32768:65536,transforms=new Float32Array(slots*16),tags=new Uint32Array(slots);
   const cellIds=new WeakMap();let serial=0;
-  for(const {data} of cellRecords){cellIds.set(data,serial+1);serial+=data.length/5;}
+
   function place(mesh, index, data, offset) {
     const id=cellIds.get(data)+offset/5,slot=id&(slots-1),start=slot*16;
     if(tags[slot]===id){
@@ -350,7 +395,13 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
     const rangeSq = range * range, reachSq = cellReach * cellReach;
     gather: for (let ci = 0; ci < cellRecords.length; ci++) {
       const record = cellRecords[ci];
-      if (record.center.distanceToSquared(focus) > reachSq) continue;
+      const radiusSq=record.center.distanceToSquared(focus);
+      if(radiusSq>reachSq){
+        if(radiusSq>(cellReach+64)**2&&field.populate&&!record.permanent)record.data=null;
+        continue;
+      }
+      if(!record.data)record.data=field.populate(record);
+      if(!cellIds.has(record.data)){cellIds.set(record.data,serial+1);serial+=record.data.length/5;}
       const data = record.data;
       for (let i = 0; i < data.length; i += 5) {
         p.fromArray(data, i);
@@ -382,7 +433,7 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
         const seed = place(mesh, k, data, offset);
         if (data[offset + 4] > 0 && fi < stems.instanceMatrix.count) {
           const patch=Math.sin(data[offset]*.078+data[offset+2]*.083)+Math.cos(data[offset+1]*.11-data[offset+2]*.071);
-          const variety=seed<.19?5:seed<.43?0:Math.min(4,1+Math.floor((patch+2)*.995));
+          const variety=seed<.07?5:seed<.19?0:Math.min(4,1+Math.floor((patch+2)*.995));
           matrix.scale(scale.set(1,variety===5 ? 1.44 : .78+seed*.52,1));
           stems.setMatrixAt(fi,matrix);
           blooms.setMatrixAt(fi,matrix);

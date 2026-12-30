@@ -229,7 +229,7 @@ export async function installSurfaceMaterials(city, renderer, loadTexture) {
   const replacements = {
     City_Grass: surfaceMaterial('City_Grass', grass.base, grass.detail, { color: 0xffffff, period: 14, strength: .18, grass: true, nap }),
     City_Meadow: surfaceMaterial('City_Meadow', grass.base, grass.detail, { color: 0xffffff, period: 14, strength: .18, grass: true, nap }),
-    City_Road: surfaceMaterial('City_Road', asphalt.base, asphalt.detail, { color: 0x8a8e98, period: 12, strength: .16 }),
+    City_Road: surfaceMaterial('City_Road', asphalt.base, asphalt.detail, { color: 0x93969e, period: 17, strength: .41 }),
     City_Sidewalk: pavingMaterial('City_Sidewalk', slab, .9),
     // Guidance bars, bevels and stone joints are texture/normal detail;
     // all three surfaces stay in the same batched road mesh.

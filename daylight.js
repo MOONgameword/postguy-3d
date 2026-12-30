@@ -68,9 +68,9 @@ export function daylight(renderer,scene,sun,reflections){
       material.emissive.copy(source.emissive);
       material.extensions=source.extensions;
     }
-    material.roughness=water ? .125:glass ? .15:vehicle ? .29:soft ? .82:road ? .52:Math.min(.77,material.roughness);
+    material.roughness=water ? .125:glass ? .15:vehicle ? .29:soft ? .82:road ? .91:Math.min(.77,material.roughness);
     material.metalness=water?0:vehicle ? .23:glass ? .11:soft?0:source.name==='Manhole' ? .7:material.metalness;
-    material.envMapIntensity=water?1.55:vehicle?1.15:mesh.isSkinnedMesh?1.24:soft ? .72:.87;
+    material.envMapIntensity=water ? .42:vehicle?1.15:mesh.isSkinnedMesh?1.24:soft ? .72:.87;
     const custom=source.onBeforeCompile;
     const cacheKey=source.customProgramCacheKey();
     const textured=!material.normalMap&&!/City_Grass|City_Meadow|City_Road$|MeadowAlphaCards/.test(source.name);
@@ -83,8 +83,11 @@ export function daylight(renderer,scene,sun,reflections){
       shader.fragmentShader='uniform mat3 localSky;\n'+shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>',env);
       if(road)shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         float aggregate=surfaceDetailValue.x+surfaceDetailValue.y-1.;
-        diffuseColor.rgb*=clamp(.88+aggregate*1.22,.51,1.35);
-        roughnessFactor+=.19*aggregate;`);
+        float chip=texture2D(surfaceDetail,sp.yz*2.97).r*surfaceWeight.x
+                  +texture2D(surfaceDetail,sp.xz*2.97).r*surfaceWeight.y
+                  +texture2D(surfaceDetail,sp.xy*2.97).r*surfaceWeight.z;
+        diffuseColor.rgb*=clamp(.93+aggregate*2.24+1.28*(chip-.5),.36,1.72);
+        roughnessFactor=clamp(.56+.36*surfaceDetailValue.a+.21*aggregate,.7,.99);`);
       if(textured){
         shader.uniforms.grainMap={value:detail};
         shader.fragmentShader='uniform sampler2D grainMap;\n'+shader.fragmentShader
@@ -97,7 +100,7 @@ export function daylight(renderer,scene,sun,reflections){
             vec3 tangentNoise=mat3(viewMatrix)*vec3(microGrain.r-.5,microGrain.g-.5,microGrain.r+microGrain.g-1.);
             normal=normalize(normal+(tangentNoise-normal*dot(tangentNoise,normal))*${strength});`);
       }
-      if(vehicle||glass||water){
+      if(vehicle||glass){
         shader.uniforms.lastFrame=reflections.history;
         shader.uniforms.lastView=reflections.view;
         shader.uniforms.reflectionsOn=reflections.enabled;

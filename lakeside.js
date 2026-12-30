@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
-import {installClearLake} from './lake-water.js?v=surf3';
+import {installClearLake} from './lake-water.js?v=rail5';
 import {excludeFromOutline} from './outline-mask.js?v=20261027-v2';
 
 // The wooded basin behind Bld_0333, identified against the user's marked view.
@@ -87,6 +87,7 @@ export function createLakeside(city, { includeReeds = false } = {}){
   for(let i=0;i<20*5;i++)random();
   for(const[mat,geos]of batches){const mesh=new T.Mesh(mergeGeometries(geos),mat);mesh.name=[materials.reed,materials.reedLight,materials.cattail].includes(mat)?'LakeReeds':'LakeDetail';mesh.receiveShadow=true;root.add(mesh);}
 
+  root.userData.railReflection=clearLake.reflections;
   const boats=[];
   function boat(x,z,heading,sail,color){const group=new T.Group();group.name='LakeBoat';root.add(group);const hullPoints=[[-2.5,-5],[2.5,-5],[3,2],[0,7],[-3,2]],shape=new T.Shape();shape.moveTo(...hullPoints[0]);for(const p of hullPoints.slice(1))shape.lineTo(...p);shape.closePath();const geo=new T.ExtrudeGeometry(shape,{depth:1.7,bevelEnabled:true,bevelSize:.65,bevelThickness:.6,bevelSegments:1,steps:1});geo.rotateX(-Math.PI/2);const hull=new T.Mesh(geo,materials[color]);hull.position.y=-.8;group.add(hull);const inside=new T.Mesh(new T.BoxGeometry(4.1,.3,7.5),materials.darkWood);inside.position.set(0,1.1,0);group.add(inside);for(const z of[-2.8,1.5]){const seat=new T.Mesh(new T.BoxGeometry(4.7,.55,1),materials.lightWood);seat.position.set(0,1.6,z);group.add(seat);}if(sail){const mast=new T.Mesh(new T.CylinderGeometry(.2,.28,15,7),materials.darkWood);mast.position.set(0,8,0);group.add(mast);const sg=new T.BufferGeometry();sg.setAttribute('position',new T.Float32BufferAttribute([.25,3.5,0,.25,15.5,0,6.5,4.2,2,-.25,4,0,-.25,13.5,0,-4.8,4,1.4],3));sg.computeVertexNormals();group.add(new T.Mesh(sg,materials.cream));}else{for(const side of[-1,1]){const oar=new T.Mesh(new T.BoxGeometry(.25,.25,10),materials.lightWood);oar.position.set(side*3,1.8,0);oar.rotation.y=side*.6;group.add(oar);}}
     const matrix=frame(x,z,WATER+.5),base=new T.Quaternion().setFromRotationMatrix(matrix);group.position.setFromMatrixPosition(matrix);group.quaternion.copy(base).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),heading));boats.push({group,base:group.quaternion.clone(),p:group.position.clone(),up:group.position.clone().normalize(),phase:boats.length*2});}

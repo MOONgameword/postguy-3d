@@ -1,0 +1,475 @@
+{
+  "wires": 1238,
+  "poles": 188,
+  "placements": 2765,
+  "assetTypes": 72,
+  "available": 234,
+  "categories": {
+    "shops": 595,
+    "ramen": 590,
+    "apartments": 52,
+    "residential": 530,
+    "boundary": 622,
+    "bike-rack": 39,
+    "power": 188,
+    "wayfinding": 62,
+    "rooftops": 87
+  },
+  "rejected": {
+    "no-wall": 74
+  },
+  "used": [
+    {
+      "name": "SM_airconditioner_01",
+      "count": 45
+    },
+    {
+      "name": "SM_airconditioner_02",
+      "count": 41
+    },
+    {
+      "name": "SM_antenna_01",
+      "count": 44
+    },
+    {
+      "name": "SM_antenna_02",
+      "count": 43
+    },
+    {
+      "name": "SM_bicycle",
+      "count": 26
+    },
+    {
+      "name": "SM_bikestand",
+      "count": 13
+    },
+    {
+      "name": "SM_bottle_drink_01",
+      "count": 24
+    },
+    {
+      "name": "SM_bottle_drink_02",
+      "count": 24
+    },
+    {
+      "name": "SM_bottle_drink_03",
+      "count": 24
+    },
+    {
+      "name": "SM_bottle_drink_04",
+      "count": 24
+    },
+    {
+      "name": "SM_cables_hanging_01",
+      "count": 29
+    },
+    {
+      "name": "SM_cables_hanging_02",
+      "count": 29
+    },
+    {
+      "name": "SM_cables_hanging_03",
+      "count": 29
+    },
+    {
+      "name": "SM_chair",
+      "count": 24
+    },
+    {
+      "name": "SM_chopsticks",
+      "count": 24
+    },
+    {
+      "name": "SM_counter_shop",
+      "count": 24
+    },
+    {
+      "name": "SM_fusebox_wall_01",
+      "count": 15
+    },
+    {
+      "name": "SM_fusebox_wall_02",
+      "count": 13
+    },
+    {
+      "name": "SM_fusebox_wall_03",
+      "count": 15
+    },
+    {
+      "name": "SM_fusebox_wall_04",
+      "count": 15
+    },
+    {
+      "name": "SM_fusebox_wall_07",
+      "count": 12
+    },
+    {
+      "name": "SM_fusebox_wall_08",
+      "count": 14
+    },
+    {
+      "name": "SM_fusebox_wall_09",
+      "count": 15
+    },
+    {
+      "name": "SM_knife_01",
+      "count": 24
+    },
+    {
+      "name": "SM_knife_02",
+      "count": 24
+    },
+    {
+      "name": "SM_lamp_01",
+      "count": 88
+    },
+    {
+      "name": "SM_lamp_02",
+      "count": 84
+    },
+    {
+      "name": "SM_lamp_03",
+      "count": 87
+    },
+    {
+      "name": "SM_lamp_04",
+      "count": 87
+    },
+    {
+      "name": "SM_lantern_traditional_01",
+      "count": 5
+    },
+    {
+      "name": "SM_lantern_traditional_02",
+      "count": 6
+    },
+    {
+      "name": "SM_lantern_traditional_03",
+      "count": 7
+    },
+    {
+      "name": "SM_lantern_traditional_04",
+      "count": 6
+    },
+    {
+      "name": "SM_mailbox_resident_01",
+      "count": 68
+    },
+    {
+      "name": "SM_mailbox_resident_02",
+      "count": 68
+    },
+    {
+      "name": "SM_mirror_round_02",
+      "count": 34
+    },
+    {
+      "name": "SM_mirror_round_03",
+      "count": 28
+    },
+    {
+      "name": "SM_plants_box_01",
+      "count": 59
+    },
+    {
+      "name": "SM_plants_box_02",
+      "count": 59
+    },
+    {
+      "name": "SM_plants_box_03",
+      "count": 49
+    },
+    {
+      "name": "SM_plate_wooden_01",
+      "count": 24
+    },
+    {
+      "name": "SM_pot01",
+      "count": 24
+    },
+    {
+      "name": "SM_pot02",
+      "count": 24
+    },
+    {
+      "name": "SM_ramenbowl",
+      "count": 24
+    },
+    {
+      "name": "SM_rice_curry_dish",
+      "count": 24
+    },
+    {
+      "name": "SM_shelves_store",
+      "count": 24
+    },
+    {
+      "name": "SM_soup",
+      "count": 24
+    },
+    {
+      "name": "SM_soysauce",
+      "count": 24
+    },
+    {
+      "name": "SM_stool_01",
+      "count": 48
+    },
+    {
+      "name": "SM_stool_02",
+      "count": 24
+    },
+    {
+      "name": "SM_sunscreen_shop_01",
+      "count": 28
+    },
+    {
+      "name": "SM_sunscreen_shop_02",
+      "count": 29
+    },
+    {
+      "name": "SM_sunscreen_shop_03",
+      "count": 27
+    },
+    {
+      "name": "SM_sunscreen_shop_04",
+      "count": 33
+    },
+    {
+      "name": "SM_sunscreen_shop_05",
+      "count": 29
+    },
+    {
+      "name": "SM_sunscreen_shop_06",
+      "count": 20
+    },
+    {
+      "name": "SM_sunscreen_window_01",
+      "count": 24
+    },
+    {
+      "name": "SM_sunscreen_window_02",
+      "count": 23
+    },
+    {
+      "name": "SM_sunscreen_window_03",
+      "count": 23
+    },
+    {
+      "name": "SM_sushi_plate",
+      "count": 24
+    },
+    {
+      "name": "SM_trowel_01",
+      "count": 24
+    },
+    {
+      "name": "SM_utility_pole_01",
+      "count": 34
+    },
+    {
+      "name": "SM_utility_pole_02",
+      "count": 38
+    },
+    {
+      "name": "SM_utility_pole_03",
+      "count": 38
+    },
+    {
+      "name": "SM_utility_pole_04",
+      "count": 40
+    },
+    {
+      "name": "SM_utility_pole_05",
+      "count": 38
+    },
+    {
+      "name": "SM_vendingmachine_01",
+      "count": 18
+    },
+    {
+      "name": "SM_ventilation_01",
+      "count": 14
+    },
+    {
+      "name": "SM_ventilation_02",
+      "count": 14
+    },
+    {
+      "name": "SM_ventilation_03",
+      "count": 12
+    },
+    {
+      "name": "SM_wall_fence",
+      "count": 350
+    },
+    {
+      "name": "SM_wall_flowerbed",
+      "count": 272
+    }
+  ],
+  "unused": [
+    "SM_blockade_train_01",
+    "SM_blockade_train_02",
+    "SM_blockade_train_03",
+    "SM_board_digital_01",
+    "SM_board_digital_02",
+    "SM_board_digital_03",
+    "SM_board_foldable_01",
+    "SM_board_foldable_02",
+    "SM_board_foldable_03",
+    "SM_book_shelf_01",
+    "SM_book_shelf_02",
+    "SM_broom_stick",
+    "SM_bucket",
+    "SM_bush_01",
+    "SM_cable_line_01",
+    "SM_cable_line_02",
+    "SM_cable_line_03",
+    "SM_cable_single",
+    "SM_cables_trainlines",
+    "SM_carton_01",
+    "SM_carton_02",
+    "SM_carton_03",
+    "SM_chair_02",
+    "SM_cloth_storefront_01",
+    "SM_cloth_storefront_02",
+    "SM_cloth_storefront_03",
+    "SM_cornerwall",
+    "SM_drain_street",
+    "SM_entrance_edge",
+    "SM_entrance_fence",
+    "SM_entrance_fence_02",
+    "SM_entrance_fence_03",
+    "SM_fence_01",
+    "SM_fence_02",
+    "SM_fence_03",
+    "SM_fence_04",
+    "SM_fence_05",
+    "SM_fence_06",
+    "SM_fence_07",
+    "SM_firehydrant",
+    "SM_flowerpot_01",
+    "SM_flowerpot_010",
+    "SM_flowerpot_02",
+    "SM_flowerpot_03",
+    "SM_flowerpot_04",
+    "SM_flowerpot_05",
+    "SM_flowerpot_06",
+    "SM_flowerpot_07",
+    "SM_flowerpot_08",
+    "SM_flowerpot_09",
+    "SM_flowerpot_10",
+    "SM_fusebox_large",
+    "SM_gate_train",
+    "SM_gatelift",
+    "SM_grass_patch_large",
+    "SM_grass_patch_small",
+    "SM_leaves_ground",
+    "SM_mailbox_post",
+    "SM_manhole",
+    "SM_mirror_round_01",
+    "SM_mofa_vehicle",
+    "SM_platform_01",
+    "SM_pole_street",
+    "SM_powerline_train",
+    "SM_railway_train",
+    "SM_shelf_wooden",
+    "SM_sign_3d_chinesefood",
+    "SM_sign_3d_flowerstore",
+    "SM_sign_3d_karaoke",
+    "SM_sign_3d_konbini",
+    "SM_sign_3d_library",
+    "SM_sign_3d_manga",
+    "SM_sign_3d_postoffice",
+    "SM_sign_streetname_01",
+    "SM_sign_streetname_02",
+    "SM_sign_streetname_03",
+    "SM_sign_traffic_001",
+    "SM_sign_traffic_002",
+    "SM_sign_traffic_003",
+    "SM_sign_traffic_004",
+    "SM_sign_traffic_005",
+    "SM_sign_traffic_006",
+    "SM_sign_traffic_007",
+    "SM_sign_traffic_008",
+    "SM_sign_traffic_009",
+    "SM_sign_traffic_010",
+    "SM_sign_traffic_011",
+    "SM_sign_traffic_012",
+    "SM_sign_traffic_013",
+    "SM_sign_traffic_014",
+    "SM_sign_traffic_015",
+    "SM_sign_traffic_016",
+    "SM_sign_traffic_017",
+    "SM_sign_train_01",
+    "SM_sign_train_02",
+    "SM_sign_train_03",
+    "SM_signboard_small_01",
+    "SM_signboard_small_02",
+    "SM_signboard_small_04",
+    "SM_signboard_small_05",
+    "SM_signboard_small_06",
+    "SM_signboard_small_09",
+    "SM_signboard_vertical_01",
+    "SM_signboard_vertical_02",
+    "SM_signboard_vertical_03",
+    "SM_signboard_vertical_04",
+    "SM_signboard_vertical_05",
+    "SM_signboard_vertical_06",
+    "SM_signboard_wide_01",
+    "SM_signboard_wide_02",
+    "SM_signboard_wide_03",
+    "SM_signboard_wide_04",
+    "SM_signboard_wide_05",
+    "SM_stairs_01",
+    "SM_stairs_wide",
+    "SM_sticker_atm",
+    "SM_sticker_open",
+    "SM_sticker_store_01",
+    "SM_sticker_store_02",
+    "SM_sticker_store_03",
+    "SM_sticker_store_04",
+    "SM_sticker_store_05",
+    "SM_sticker_store_ads",
+    "SM_sticker_store_ads_02",
+    "SM_sticker_tobacco",
+    "SM_table_01",
+    "SM_table_shop",
+    "SM_traffic_pylon",
+    "SM_trafficlight_cars",
+    "SM_trafficlight_cars_0",
+    "SM_trafficlight_pedestrian_01",
+    "SM_trafficlight_pedestrian_02",
+    "SM_trafficlight_pole",
+    "SM_train_japan_01",
+    "SM_train_japan_01_windows",
+    "SM_traincrossing_cross",
+    "SM_trash_can_01",
+    "SM_trash_can_02",
+    "SM_trash_container_01",
+    "SM_trash_container_02",
+    "SM_trash_recycling",
+    "SM_vendingmachine_02",
+    "SM_vendingmachine_bottles_01",
+    "SM_vendingmachine_bottles_02",
+    "SM_vendingmachine_bottles_03",
+    "SM_vendingmachine_bottles_04",
+    "SM_wall_01",
+    "SM_wall_corner",
+    "SM_wall_pillar",
+    "SM_walls_poarch_01",
+    "SM_walls_poarch_02",
+    "SM_walls_poarch_03",
+    "SM_walls_poarch_05",
+    "SM_warning_panel_01",
+    "SM_warning_panel_02",
+    "SM_warning_panel_03",
+    "SM_warning_panel_04",
+    "SM_warning_panel_05",
+    "SM_warning_panel_06",
+    "SM_warning_panel_07",
+    "SM_warning_panel_08",
+    "SM_warning_panel_09"
+  ]
+}

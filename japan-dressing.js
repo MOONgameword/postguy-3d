@@ -52,23 +52,40 @@ export function installJapanDressing(city,variants,materials,layout,{mobile=fals
   }
   let previousOverview=null,next=0;
   const cameraUp=new T.Vector3(),stats={placements:layout.placements.length,assetTypes:groups.size,colliders,triangles,wires:layout.wires?.length||0,visible:0,draws:0};
-  function update(cameraPosition,overview=false,now=performance.now()){
-    if(now<next&&overview===previousOverview)return;next=now+120;previousOverview=overview;
+  const viewVolume=new T.Frustum(),projection=new T.Matrix4(),probe=new T.Sphere();
+  const previousRotation=new T.Quaternion();
+  function update(cameraPosition,overview=false,now=performance.now(),camera=null){
+    if(now<next&&overview===previousOverview&&(!camera||Math.abs(previousRotation.dot(camera.quaternion))>.998))return;
+    next=now+110;previousOverview=overview;
+    if(camera){
+      previousRotation.copy(camera.quaternion);
+      viewVolume.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    }
     cameraUp.copy(cameraPosition).normalize();const eye=Math.acos(Math.min(1,600/cameraPosition.length()));
     let visible=0,draws=0;
+    const limitAngle=Math.cos(eye+.20);
     for(const {mesh,items} of batches){
       let count=0;
       for(const item of items){
-        const limit=item.detail?(mobile?95:135):(mobile?260:350);
+        const limit=item.detail?(mobile?82:126):(mobile?218:310);
         if(overview&&item.detail)continue;
         if(!overview&&item.position.distanceToSquared(cameraPosition)>limit*limit)continue;
-        if(item.up.dot(cameraUp)<Math.cos(eye+.20))continue;
+        if(item.up.dot(cameraUp)<limitAngle)continue;
+        if(camera&&!overview){
+          probe.center.copy(item.position);
+          probe.radius=(item.detail?9:28)+.14*cameraPosition.distanceTo(item.position);
+          if(!viewVolume.intersectsSphere(probe))continue;
+        }
         mesh.setMatrixAt(count++,item.matrix);
       }
-      mesh.count=count;mesh.visible=count>0;if(count){mesh.instanceMatrix.needsUpdate=true;draws++;visible+=count;}
+      mesh.count=count;mesh.visible=count>0;if(count){
+        mesh.instanceMatrix.clearUpdateRanges();
+        mesh.instanceMatrix.addUpdateRange(0,count*16);
+        mesh.instanceMatrix.needsUpdate=true;draws++;visible+=count;
+      }
     }
     for(const wire of wireBatches){
-      wire.mesh.visible=wire.anchors.every(a=>(overview||a.position.distanceTo(cameraPosition)<(mobile?260:350))&&a.up.dot(cameraUp)>=Math.cos(eye+.20));
+      wire.mesh.visible=wire.anchors.every(a=>(overview||a.position.distanceToSquared(cameraPosition)<(mobile?260:350)**2)&&a.up.dot(cameraUp)>=limitAngle);
       if(wire.mesh.visible)draws++;
     }
     stats.visible=visible;stats.draws=draws;

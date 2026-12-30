@@ -42,6 +42,12 @@ export function withLeafCards(asset) {
       tangent.set(0,1,0);if(Math.abs(normal.y)>.95)tangent.set(1,0,0);
       tangent.cross(normal).normalize().applyAxisAngle(normal,random()*Math.PI*2);bitangent.crossVectors(normal,tangent).normalize();
       const radius=size*(.88+random()*.32);
+      const lobe=Math.atan2(center.z-origin.z,center.x-origin.x);
+      const heightBand=T.MathUtils.smoothstep(center.y,origin.y-extent.y*.27,origin.y+extent.y*.37);
+      const breadth=1.16+.13*Math.cos(5*lobe+1.3)-.17*heightBand;
+      center.x=origin.x+(center.x-origin.x)*breadth;
+      center.z=origin.z+(center.z-origin.z)*breadth;
+      center.y+=.046*Math.sin(lobe*3.+.28)+.033*Math.cos(lobe*5.)+.036*heightBand;
       for(const [x,y] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){
         point.copy(center).addScaledVector(tangent,x*radius).addScaledVector(bitangent,y*radius);
         shade.subVectors(point,origin).divide(metric).normalize().lerp(normal,.38);
@@ -53,7 +59,7 @@ export function withLeafCards(asset) {
     for(const [name,values,width] of [['position',pos,3],['normal',norm,3],['uv',uv,2],['outlineAllowed',mask,1]])g.setAttribute(name,new T.Float32BufferAttribute(values,width));
     g.computeBoundingBox();g.computeBoundingSphere();return g;
   }
-  return {...asset,near:build(asset.near,460,.092),far:build(asset.far,190,.12),leafCards:true};
+  return {...asset,near:build(asset.near,368,.103),far:build(asset.far,126,.148),leafCards:true};
 }
 
 function cutoutLeaves(material,texture) {
@@ -98,10 +104,11 @@ export function authoredTreeMaterial(palettes,leafMask=null) {
   const material=new T.MeshLambertMaterial({name:'Tree2_AuthoredToon'});
   const vec=c=>`vec3(${c.map(x=>x.toFixed(7)).join(',')})`;
   material.onBeforeCompile=shader=>{
-    shader.vertexShader='varying float crownHeight,orchard;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+    shader.vertexShader='varying float crownHeight,orchard; varying vec3 woodCoord;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      woodCoord=position;
       crownHeight=smoothstep(.28,.94,position.y);
-      orchard=sin(dot(modelMatrix[3].xyz,vec3(.032,.082,.024)));`);
-    shader.fragmentShader='varying float crownHeight,orchard;\n'+shader.fragmentShader;
+      orchard=sin(dot(modelMatrix[3].xyz,vec3(.025,.033,.038))+.63*sin(modelMatrix[3].z*.11));`);
+    shader.fragmentShader='varying float crownHeight,orchard; varying vec3 woodCoord;\n'+shader.fragmentShader;
     // Recreate the Blend's Shader-to-RGB colour ramp in the game renderer.
     // Normals and the scene sun drive discrete authored colours, not a baked light texture.
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -117,11 +124,22 @@ export function authoredTreeMaterial(palettes,leafMask=null) {
         treeColor=mix(treeColor,${vec(palettes.canopy[3])}+vec3(.069,.037,-.012),smoothstep(.53,.78,lightBand));
         treeColor=mix(treeColor*vec3(.46,.89,1.21)+vec3(.014,.033,.046),treeColor*vec3(1.3,1.06,.84),crownHeight);
         treeColor+=vec3(.133,.096,.021)*crownHeight*smoothstep(.5,.96,lightBand);
-        treeColor=mix(treeColor,mix(vec3(.30,.108,.129),vec3(1.,.635,.582),smoothstep(-.42,.85,lightBand)),smoothstep(.84,.99,orchard)*.9);
+        float sunlit=smoothstep(-.58,.84,lightBand+.21*crownHeight);
+        vec3 blush=mix(vec3(.23,.084,.234),vec3(1.,.60,.81),sunlit);
+        vec3 honey=mix(vec3(.19,.095,.026),vec3(.98,.67,.069),sunlit);
+        treeColor=mix(treeColor,blush,smoothstep(.71,.88,orchard));
+        treeColor=mix(treeColor,honey,1.-smoothstep(-.94,-.77,orchard));
       } else {
-        treeColor=treeLight<.05?${vec(palettes.bark[0])}:treeLight<.5?${vec(palettes.bark[1])}:${vec(palettes.bark[2])};
+        float height=woodCoord.y;
+        float foot=1.-smoothstep(.01,.19,height);
+        float shade=smoothstep(.31,.59,height);
+        float face=smoothstep(-.45,.86,treeLight);
+        vec3 wood=mix(vec3(.22,.115,.085),vec3(.55,.308,.169),face);
+        vec3 root=mix(vec3(.23,.152,.103),vec3(.62,.415,.248),face);
+        treeColor=mix(wood,root,foot)*(1.-.32*shade);
       }
-      outgoingLight=treeColor*(vec3(.21,.28,.38)+outgoingLight*.85)+vec3(.23,.14,.018)*crownHeight*max(0.,treeLight);
+      vec3 foliageLight=treeColor*(vec3(.21,.28,.38)+outgoingLight*.85)+vec3(.23,.14,.018)*crownHeight*max(0.,treeLight);
+      outgoingLight=vOutlineAllowed>1.5?foliageLight:treeColor*(vec3(.33,.32,.36)+min(outgoingLight,vec3(1.35))*.52);
       #include <opaque_fragment>`);
   };
   material.customProgramCacheKey=()=> 'authored-tree2-ramp-v1';
@@ -147,14 +165,20 @@ export function installAuthoredTrees(city,asset,{mobile=false,leafMask=null}={})
       if(p.dot(up)>bottom+.7)continue;
       p.sub(pivot);p.addScaledVector(up,-p.dot(up));oldRadius=Math.max(oldRadius,p.length());
     }
-    const scale=T.MathUtils.clamp(top-bottom,22,48)*.93;
+    const scale=tree.userData.courtHeight||T.MathUtils.clamp(top-bottom,22,48)*.93;
     // Narrow only the root to retain the original walkable roadside clearance.
     const rootScale=Math.max(.1,Math.floor(Math.min(1,Math.max(.3,oldRadius)/(rootRadius*scale))*10)/10);
     if(!profiles.has(rootScale)){
       const profile={};
       for(const key of ['near','far','trunk']){
         const g=asset[key].clone(),v=g.attributes.position,mask=g.attributes.outlineAllowed;
-        for(let i=0;i<v.count;i++)if(mask.getX(i)<1.5){const blend=1-T.MathUtils.smoothstep(v.getY(i),0,.25),s=1-blend+blend*rootScale;v.setX(i,v.getX(i)*s);v.setZ(i,v.getZ(i)*s);}
+        for(let i=0;i<v.count;i++)if(mask.getX(i)<1.5){
+          const height=v.getY(i),blend=1-T.MathUtils.smoothstep(height,0,.25);
+          const angle=Math.atan2(v.getZ(i),v.getX(i));
+          const buttress=(1-T.MathUtils.smoothstep(height,0,.145))*(.18+.12*Math.cos(angle*5));
+          const radius=(1-blend+blend*rootScale)*(1+buttress);
+          v.setX(i,v.getX(i)*radius);v.setZ(i,v.getZ(i)*radius);
+        }
         g.computeBoundingBox();g.computeBoundingSphere();profile[key]=g;
       }
       profiles.set(rootScale,profile);
@@ -162,7 +186,9 @@ export function installAuthoredTrees(city,asset,{mobile=false,leafMask=null}={})
     const profile=profiles.get(rootScale),id=hash(tree.name);
     pivot.addScaledVector(up,bottom-pivot.dot(up)-.12);
     const q=new T.Quaternion().setFromUnitVectors(axis,up).multiply(new T.Quaternion().setFromAxisAngle(axis,id%6283/1000));
-    new T.Matrix4().compose(pivot,q,new T.Vector3().setScalar(scale)).premultiply(tree.parent.matrixWorld.clone().invert()).decompose(tree.position,tree.quaternion,tree.scale);
+    const spread=[.81,1.03,1.13,.95,1.18][id%5];
+    const form=new T.Vector3(scale*spread,scale*(.93+(id%9)*.018),scale*(.94+(id%4)*.045));
+    new T.Matrix4().compose(pivot,q,form).premultiply(tree.parent.matrixWorld.clone().invert()).decompose(tree.position,tree.quaternion,tree.scale);
     tree.geometry=profile.near;tree.material=material;tree.castShadow=!mobile;tree.receiveShadow=true;
     if(depth)tree.customDepthMaterial=depth;else delete tree.customDepthMaterial;
     delete tree.userData.assetLod;
