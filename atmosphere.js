@@ -20,8 +20,8 @@ const GROUND_DIP = THREE.MathUtils.degToRad(10);
 
 export const PALETTES = {
   day: {
-    fog: '#c5e1f4', light: '#fff0d6', skyFill: '#b0d5ff', ground: '#c2b991', ambient: '#d1dcf8',
-    strength: 1.39, fill: 1.34, ambientStrength: 0.46, exposure: 1.0, elevation: SKY_SUN_ELEVATION,
+    fog: '#b5ccdf', light: '#ffdeaa', skyFill: '#a3caff', ground: '#f5c799', ambient: '#c7d6ff',
+    strength: 5.2, fill: .82, ambientStrength: .18, exposure: 1.03, elevation: .49,
   },
   evening: {
     fog: '#e2c8b0', light: '#ffc98a', skyFill: '#a9b6dc', ground: '#86907a', ambient: '#d9d2e6',
@@ -76,6 +76,9 @@ export function createAtmosphere(scene, renderer, sun, hemisphere, ambient) {
         vec3 col = texture2D(panorama, uv).rgb;
         // Blend just above the ground horizon into the scene fog so distant streets dissolve into the sky.
         col = mix(col, fogColor, (1.0 - smoothstep(-groundDip - 0.02, -groundDip + 0.07, a)) * 0.55 * (1.0-overview));
+        float sunFacing=max(0.,dot(d,sunDir));
+        col*=mix(vec3(1.25,1.05,.94),vec3(.54,.81,1.14),smoothstep(-.15,.31,h));
+        col+=vec3(1.,.61,.25)*(.84*pow(sunFacing,18.)+3.6*pow(sunFacing,190.)+15.*pow(sunFacing,2500.));
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
@@ -96,7 +99,7 @@ export function createAtmosphere(scene, renderer, sun, hemisphere, ambient) {
     if (north.lengthSq() < 1e-6) north.copy(forward);
     north.normalize();
     const east = new THREE.Vector3().crossVectors(north, up).normalize();
-    const desired = forward.addScaledVector(right, -0.55).normalize().multiplyScalar(0.92);
+    const desired = forward.addScaledVector(right, .79).normalize().multiplyScalar(0.92);
     eastWeight = desired.dot(east); northWeight = desired.dot(north);
   }
   function setTheme(theme) {
@@ -134,9 +137,22 @@ export function createAtmosphere(scene, renderer, sun, hemisphere, ambient) {
 
 // Subtle drifting seeds: one instanced draw, no per-frame geometry allocations.
 export function createDriftingSeeds(scene, count) {
-  const geometry = new THREE.PlaneGeometry(0.3, 0.12);
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=64;
+  const brush=canvas.getContext('2d');
+  brush.strokeStyle='#fffef6';
+  brush.lineWidth=2;
+  brush.beginPath();
+  brush.moveTo(33,29);brush.lineTo(25,57);
+  for(let ray=0;ray<18;ray++){
+    const angle=ray*.18;
+    brush.moveTo(33,29);
+    brush.lineTo(33+26*Math.cos(angle),22-19*Math.sin(angle));
+  }
+  brush.stroke();
+  const geometry = new THREE.PlaneGeometry(.56,.56);
   const material = new THREE.MeshBasicMaterial({
-    color: '#f6e6bc', side: THREE.DoubleSide, transparent: true, opacity: 0.5,
+    color: '#fff7e2', map:new THREE.CanvasTexture(canvas), side: THREE.DoubleSide, transparent: true, opacity: .86,
     depthWrite: false, fog: true,
   });
   const mesh = new THREE.InstancedMesh(geometry, material, count);
@@ -145,17 +161,21 @@ export function createDriftingSeeds(scene, count) {
   scene.add(mesh);
   const dummy = new THREE.Object3D();
   const seeds = Array.from({ length: count }, (_, i) => ({
-    x: ((i * 37.79) % 150) - 75,
-    z: ((i * 57.17) % 150) - 75,
-    y: 2 + ((i * 13.7) % 30), phase: i * 2.39,
+    x: ((i * 37.79) % 84) - 42,
+    z: ((i * 57.17) % 84) - 42,
+    y: 2 + ((i * 13.7) % 17), phase: i * 2.39,
   }));
-  return (time, focus, up, east, north) => {
+  return (time, focus, up, east, north, camera, visible) => {
+    mesh.visible=visible;
+    if(!visible)return;
     seeds.forEach((seed, i) => {
-      const x = ((seed.x + time * 1.6 + 75) % 150) - 75;
+      const x = ((seed.x + time * 1.6 + 42) % 84) - 42;
       dummy.position.copy(focus).addScaledVector(east, x)
         .addScaledVector(north, seed.z)
         .addScaledVector(up, seed.y + Math.sin(time * 0.5 + seed.phase) * 1.8);
-      dummy.rotation.set(time * 0.4 + seed.phase, seed.phase, time * 0.3);
+      dummy.quaternion.copy(camera.quaternion);
+      dummy.rotateZ(Math.sin(time*1.3+seed.phase)*.8);
+      dummy.scale.setScalar(THREE.MathUtils.smoothstep(camera.position.distanceTo(dummy.position),4,10));
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     });

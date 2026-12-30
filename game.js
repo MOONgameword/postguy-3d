@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { createIntroModels } from './intro-models.js?v=20261106-start-tap-v3';
-import {createSceneOutline} from './scene-outline.js?v=perf3';
+import { createOutfitter } from './outfitter.js?v=petal1';
+import {createSceneOutline} from './scene-outline.js?v=light1';
 import {loadPanda, PANDA_URL} from './panda-character.js?v=20260930-28';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
-import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=sunny1';
-import { installNprShading } from './npr-shading.js?v=sunny1';
-import { neighborhood, sidewalkRoutes } from './neighbors.js?v=animals4';
-import { installSunnyStreets } from './sunny-streets.js';
+import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=light1';
+import { daylight } from './daylight.js?v=light1';
+import { neighborhood, sidewalkRoutes } from './neighbors.js?v=light1';
+import { installSunnyStreets } from './sunny-streets.js?v=petal1';
 import { createBeachPrints } from './beach-prints.js?v=surf3';
 import { decodeRoadGeometry, installRoadGeometry, installJunctionFurniture } from './road-geometry.js?v=20261014-frontage';
 import { createToonVehicleFleet } from './toon-vehicles.js?v=20261026-distance-v1';
@@ -18,16 +18,16 @@ import { createLakeside, isLakeWater, lakePoint, lakePolar, beachRadius, LAKE_WA
 import { reduceSceneDensity } from './scene-density.js?v=20261014-clean-sidewalk';
 import { raiseGrassLevel } from './grass-level.js?v=20261021-norock';
 import { createCollisionWorld, sweepSphere } from './collision-world.js?v=20261123-door-mail-v1';
-import { collectDeliverySites, createDeliveryPicker } from './delivery-sites.js?v=20261123-door-mail-v1';
-import { updateTaskMarker } from './task-markers.js?v=20261123-orbit-beacons-v1';
+import { collectDeliverySites, createDeliveryPicker } from './delivery-sites.js?v=petal1';
+import { updateTaskMarker } from './task-markers.js?v=petal1';
 import { navigationAxes, navigationOffset, distanceArrowRotation, renderHeadingMap } from './navigation-indicators.js?v=20261123-nav-direction-v2';
-import { installSurfaceMaterials } from './surface-materials.js?v=town2';
+import { installSurfaceMaterials } from './surface-materials.js?v=petal1';
 import { createManholes, MANHOLE_TEXTURES } from './manholes.js?v=20261021-02';
 import { installFootbridges, createFootbridgeWalk, FOOTBRIDGE_URL } from './footbridges.js?v=20261021-ramp-v3';
 import { installSoftTerrain, smoothTerrainNormals } from './soft-terrain.js?v=20260929-11';
-import { scatterMeadow, createMeadowPlants, createGrassCards, GRASS_TEXTURE_URL } from './meadow-plants.js?v=perf3';
+import { scatterMeadow, createMeadowPlants, createGrassCards, treeGardens, GRASS_TEXTURE_URL } from './meadow-plants.js?v=petal1';
 import { decodeJapanAssets, japanMaterials, installJapanBuildings } from './japan-assets.js?v=20261026-canopy-v1';
-import { decodeAuthoredTree, withLeafCards, installAuthoredTrees, TREE_LEAF_MASK_URL } from './authored-trees.js?v=town2';
+import { decodeAuthoredTree, withLeafCards, installAuthoredTrees, TREE_LEAF_MASK_URL } from './authored-trees.js?v=light1';
 import { installJapanDressing } from './japan-dressing.js?v=20261023-mask-v1';
 import { installStreetComponents } from './street-components.js?v=20261026-no-sidewalk-props-v1';
 import { installFloatingStick } from './floating-stick.js?v=20260929-16';
@@ -37,6 +37,7 @@ import { addCharacterOutline } from './character-outline.js?v=20261026-far-gray-
 import { applyObjectInk, bakeObjectInk } from './object-ink.js?v=20261026-far-gray-v1';
 
 let meadowPlants = null;
+let updateGardens;
 let streetDressing = null;
 let sunnyStreets=null,beachPrints=null;
 
@@ -50,6 +51,7 @@ const DEBUG = /(\?|&)debug/.test(location.search);
 document.body.classList.toggle('mobile-ui', IS_MOBILE);
 const AUTO = /(\?|&)auto/.test(location.search);
 const SELFTEST = /(\?|&)selftest/.test(location.search);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 /* 星球城市是按「巨人尺度」建的：路灯 28.8 米高、马路 16 米宽、楼 30 米高，
    照真人 1.72 米放进去，人和车就成了地上的小蚂蚁。
@@ -75,12 +77,12 @@ const CFG = {
   footRadius: 0.42 * S,
   mountRange: 3.4 * S,
   bikeRadius: 0.7 * S,          // 电动车的碰撞半径
-  shadowSize: IS_MOBILE ? 512 : 1536,
-  shadowSpan: (IS_MOBILE ? 27 : 39) * S,
+  shadowSize: IS_MOBILE ? 1024 : 2048,
+  shadowSpan: (IS_MOBILE ? 20 : 31) * S,
   /* 雾要淡、要远：近端往外推，远处的楼才不会一上来就被刷白。
      但远端必须压在 VIEW_ARC 之内（雾把剔除那一下跳变盖住），
      所以放雾必须连着放 VIEW_ARC，两个值一起改。 */
-  fog: IS_MOBILE ? [134, 440] : [165, 570],
+  fog: IS_MOBILE ? [78, 415] : [95, 495],
   maxDpr: IS_MOBILE ? 1.15 : 1.35
 };
 
@@ -90,8 +92,8 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 const state = {
   coin: 0, parcel: 0, lv: 1, xp: 0, xpMax: 100,
-  phase: 'pickup', target: null, mailboxes: [],
-  speed: 0, tris: 0,
+  phase: 'pickup', target: null, resident: null,
+  speed: 0, tris: 0, delivered: 0, stopTime: 0,
   onBike: true,
   /* 骑手所在的球面 frame（位置 + 朝向合一），以及镜头相对朝向的偏角 */
   q: new THREE.Quaternion(), camOff: 0,
@@ -99,18 +101,16 @@ const state = {
 };
 
 /* ---------- renderer / scene ---------- */
-if (!/(?:\?|&)nonpr(?:&|$)/.test(location.search)) installNprShading();
 const canvas = $('gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, CFG.maxDpr));
 renderer.shadowMap.enabled = !/(\?|&)noshadow/.test(location.search);
-renderer.shadowMap.type = IS_MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 const sceneOutline=createSceneOutline(renderer,{mobile:IS_MOBILE});
-let introModels=null;
-function renderScene(){sceneOutline.render(scene,camera,{overview:scenicView||introPreview});if(introPreview)introModels?.render();}
+function renderScene(){sceneOutline.render(scene,camera,{overview:scenicView,reduce:reducedMotion.matches,scale:renderScale,sun,focus:focusPos(),up:fUp(focusFrame())});}
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xbcdcf2, CFG.fog[0], CFG.fog[1]);
@@ -126,9 +126,9 @@ const sun = new THREE.DirectionalLight(0xfff8e6, 1.3);
 sun.position.set(46 * S, 86 * S, 38 * S);
 sun.castShadow = true;
 sun.shadow.mapSize.set(CFG.shadowSize, CFG.shadowSize);
-sun.shadow.bias = -0.0006;
+sun.shadow.bias = -0.00018;
 /* 阴影范围乘了 S，一个阴影像素覆盖的世界尺寸也跟着大 S 倍，偏移量必须一起放大 */
-sun.shadow.normalBias = 0.075 * S;
+sun.shadow.normalBias = 0.036 * S;
 sun.shadow.radius = IS_MOBILE ? 1 : 2;
 const sc = sun.shadow.camera;
 sc.left = -CFG.shadowSpan; sc.right = CFG.shadowSpan;
@@ -136,11 +136,12 @@ sc.top = CFG.shadowSpan; sc.bottom = -CFG.shadowSpan;
 sc.near = 1; sc.far = 240 * S;
 scene.add(sun, sun.target);
 const atmosphere = createAtmosphere(scene, renderer, sun, hemisphere, ambient);
-const updateSeeds = createDriftingSeeds(scene, IS_MOBILE ? 20 : 42);
+const lightRig=daylight(renderer,scene,sun,sceneOutline.reflections);
+const updateSeeds = createDriftingSeeds(scene, IS_MOBILE ? 44 : 78);
 let scenicView = new URLSearchParams(location.search).has('scenic');
 document.documentElement.dataset.light = 'day';
 let lakeside = null;
-let introPreview = !DEBUG && !/(?:\?|&)(?:selftest|cartest|footest)(?:&|$)/.test(location.search);
+let loading = true;
 
 /* Bright anime-style palette: clean saturated colours, fresh greens, crisp contrast. */
 const WASH = { sat: 1.26, contrast: 1.11, coolShadow: 0.08 };
@@ -362,7 +363,6 @@ function placeParked(n) {
     if (!dirClear(q, 3.4 * S, 1.1 * S) || !dirClear(back, 3.4 * S, 1.1 * S)) continue;
     framePos(q, 0, pos);
     if (placed.some(p => p.distanceTo(pos) < 6 * S)) continue;
-    if (state.mailboxes.some(mb => mb.position.distanceTo(pos) < 4 * S)) continue;
     placed.push(pos.clone());
     const g = carGeo().clone();
     g.applyMatrix4(frameMatrix(q, 0, m));
@@ -515,6 +515,27 @@ function flyLetter() {
     { transform: 'translate(-50%,-50%) scale(1.5)', opacity: 1 },
     { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(.55)`, opacity: .9 }
   ], { duration: 620, easing: 'cubic-bezier(.25,.7,.3,1)' }).onfinish = () => el.remove();
+}
+const confetti = Array.from({length:IS_MOBILE ? 14 : 24}, (_,index) => {
+  const piece = document.createElement('i');
+  piece.className = 'confetti';
+  piece.style.background = ['#ffbd3b','#ff7651','#ffefcc','#49c4aa'][index % 4];
+  $('fx').appendChild(piece);
+  return piece;
+});
+function celebrate() {
+  confetti.forEach((piece,index) => {
+    const angle = (index + Math.random()) * Math.PI * 2 / confetti.length;
+    const radius = rand(12, 25);
+    const offset = Math.cos(angle)*radius;
+    const rise = Math.sin(angle)*radius - 9;
+    piece.animate([
+      {transform:'scale(.25)',opacity:1},
+      {transform:`translate(${offset}vmin,${rise}vmin) rotate(175deg)`,opacity:1,offset:.55},
+      {transform:`translate(${offset*1.3}vmin,${rise+13}vmin) rotate(400deg)`,opacity:0}
+    ],{duration:rand(700,1050),easing:'ease-out'});
+  });
+  $('coin').parentElement.animate([{scale:1},{scale:1.15},{scale:1}],{duration:320});
 }
 function coinPop(gain) {
   const stage = $('stage').getBoundingClientRect();
@@ -1131,7 +1152,7 @@ function prepareHorizon(root) {
     const ang = eyeAng + Math.acos(clamp(PLANET.R / (PLANET.R + H), -1, 1)) + 0.03;
     horizon.push({
       o, d: _hzC.clone().normalize(),
-      castsShadow: o.castShadow && !/^Grass/i.test(o.name),
+      castsShadow: (o.castShadow||o.userData.stylizedTree||/^Bld_Japan_/.test(o.name)) && !/^Grass/i.test(o.name),
       topAngle: Math.acos(clamp(PLANET.R / (PLANET.R + H), -1, 1)),
       lim: Math.cos(Math.min(ang, maxAng)),
       shell: o.children.find(c => c.userData.__outline) || null,
@@ -1148,7 +1169,7 @@ function horizonCull(q) {
   const eyeHeight = Math.max(EYE, _hzU.length() - PLANET.R);
   _hzU.normalize();
   const eyeAngle = Math.acos(PLANET.R / (PLANET.R + eyeHeight));
-  const maxAngle = (scenicView || introPreview ? 1350 : VIEW_ARC) / PLANET.R;
+  const maxAngle = (scenicView ? 1350 : VIEW_ARC) / PLANET.R;
   let on = 0;
   for (const e of horizon) {
     const dot = e.d.dot(_hzU);
@@ -1161,7 +1182,7 @@ function horizonCull(q) {
       const threshold = e.o.geometry === lod.far ? limit - 12 : limit + 12;
       e.o.geometry = distance > threshold * threshold ? lod.far : lod.near;
     }
-    e.o.castShadow = e.castsShadow && e.d.dot(_hzFocus) > shadowLimit;
+    e.o.castShadow = !scenicView && e.castsShadow && e.d.dot(_hzFocus) > shadowLimit;
     if (e.shell) e.shell.visible = v && dot >= e.limS;
     if (v) on++;
   }
@@ -1266,7 +1287,6 @@ function findRoadFrame(minOpen = 3 * S, near = null, maxDist = 0, pave = false) 
   return frameFromDir(YAXIS, null, q);
 }
 
-/* 出生点：找一块空旷、且至少有一个方向能连着开 22 个车身长的地方 */
 function pickSpawn() {
   let best = null;
   for (let i = 0; i < 100; i++) {
@@ -1298,46 +1318,32 @@ function pickSpawn() {
   throw new Error('没有找到安全的道路出生点，请重试');
 }
 
-/* ---------- 邮箱 / 标记 ---------- */
-/* 邮箱是四个零件，做成四个 mesh 就是四份提交、加描边壳翻倍，九个邮箱要 72 次。
-   用顶点色合成一个网格，只剩 2 次。 */
-let mailboxGeo = null;
-function makeMailbox(q) {
-  if (!mailboxGeo) {
-    mailboxGeo = mergeParts([
-      pbox(0.62, 0.86, 0.5, 0, 1.06, 0, 0xdb3b32),
-      pcyl(0.31, 0.31, 0.5, 12, 0, 1.49, 0, 0xdb3b32, Math.PI / 2),
-      pcyl(0.09, 0.09, 0.66, 8, 0, 0.33, 0, 0x39404a),
-      pbox(0.4, 0.07, 0.04, 0, 1.3, 0.26, 0x39404a)
-    ]);
-    mailboxGeo.scale(S, S, S);          // 城市是巨人尺度，邮箱也得跟着大
-  }
-  const g = new THREE.Mesh(mailboxGeo, VC_MAT);
-  g.castShadow = true;
-  g.receiveShadow = true;
-  addOutline(g, 0.022 * S);
-  /* 站到球面上：本地 +Y 朝天由 frame 的四元数直接给出 */
-  framePos(q, 0, g.position);
-  g.quaternion.copy(q);
-  g.userData.q = q.clone();
-  scene.add(g);
-  return g;
-}
-
-function iconSprite(text) {
+function iconSprite(color) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 128;
   const g = cv.getContext('2d');
-  g.font = '92px serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(text, 64, 70);
+  g.beginPath();
+  g.arc(64, 55, 48, Math.PI*.68, Math.PI*2.32);
+  g.lineTo(64, 122);
+  g.closePath();
+  g.fillStyle = color;
+  g.fill();
+  g.strokeStyle = '#fff5dc';
+  g.lineWidth = 7;
+  g.stroke();
+  g.lineJoin = 'round';
+  g.strokeRect(37, 36, 54, 38);
+  g.beginPath();
+  g.moveTo(37, 37);
+  g.lineTo(64, 58);
+  g.lineTo(91, 37);
+  g.stroke();
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false }));
+  return new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite:false }));
 }
 
-function makeMarker(color, icon) {
+function makeMarker(color) {
   const g = new THREE.Group();
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(1.7, 0.13, 8, 28),
@@ -1346,11 +1352,11 @@ function makeMarker(color, icon) {
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 0.14;
   const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.35, 1.35, 11, 14, 1, true),
+    new THREE.CylinderGeometry(.68, 1.1, 1.8, 14, 1, true),
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false })
   );
-  beam.position.y = 5.6;
-  const sp = iconSprite(icon);
+  beam.position.y = .95;
+  const sp = iconSprite('#' + color.toString(16).padStart(6, '0'));
   sp.position.y = 3.2;
   sp.scale.setScalar(1.6);
   g.add(ring, beam, sp);
@@ -1392,6 +1398,31 @@ walker.add(walkerRig);
 
 const foot = { speed: 0, vy: 0, air: false, swimming: false, h: 0, q: new THREE.Quaternion(), camOff: 0, forwardTime: 0, autoRun: false };
 
+function contactShadow(parent, width, length) {
+  const material = new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-2,
+    uniforms:{strength:{value:.46}},
+    vertexShader:`varying vec2 offset;
+      void main() {
+        offset = 2.0*uv-1.0;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);
+      }`,
+    fragmentShader:`varying vec2 offset;
+      uniform float strength;
+      void main() {
+        float fade = max(0.0, 1.0-dot(offset,offset));
+        gl_FragColor = vec4(.012,.009,.016, strength*fade*fade);
+      }`
+  });
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(width*S,length*S),material);
+  shadow.rotation.x = -Math.PI/2;
+  shadow.position.y = .09;
+  parent.add(shadow);
+  return shadow;
+}
+contactShadow(player, 1.85, 3.25);
+const footShadow = contactShadow(walker, 1.5, 1.35);
+
 /* ---------- 骨骼动画 ---------- */
 const boy = { pivot: null, mixer: null, actions: {}, cur: '', seat: new THREE.Vector3() };
 
@@ -1425,6 +1456,7 @@ function dismount() {
   if (Math.abs(state.speed) > 3.2) { toast('停稳后才能下车'); return; }
   state.speed = 0;
   state.onBike = false;
+  state.stopTime = landingTime = 0;
   walkerRig.add(boy.pivot);
   boy.pivot.position.set(0, 0, 0);
 
@@ -1444,6 +1476,9 @@ function dismount() {
   foot.forwardTime = 0; foot.autoRun = false;
   foot.speed = 0; foot.vy = 0; foot.air = false; foot.swimming = false;
   syncBody(walker, foot.q, 0, foot, 1);
+  footShadow.visible = true;
+  footShadow.position.y = .09;
+  footShadow.material.uniforms.strength.value = .46;
   walker.visible = true;
   // Preserve the previous action so playAnim can fade the riding pose out.
   playAnim('idle', { fade: 0.12 });
@@ -1457,7 +1492,8 @@ function mount() {
   if (walker.position.distanceTo(player.position) > CFG.mountRange) { toast('走到电动车旁再上车'); return; }
   state.onBike = true;
   state.camOff = foot.camOff;
-  foot.forwardTime = 0; foot.autoRun = false; jumpQueued = false;
+  foot.forwardTime = 0; foot.autoRun = false; jumpBuffer = 0;
+  walkerRig.scale.setScalar(1);
   walker.visible = false;
   riderHolder.add(boy.pivot);
   boy.pivot.position.copy(boy.seat);
@@ -1500,10 +1536,12 @@ function addXp(n) {
   syncHud();
 }
 
-const pickupMarker = makeMarker(0xff5a4a, '📮');
-const dropMarker = makeMarker(0x38c76a, '🏠');
-let deliverySites=[],deliveryPicker=null,mailboxDisc=null;
-const neighbors=neighborhood(scene,gltfLoader,S,CFG.riderHeight,IS_MOBILE);
+const pickupMarker = makeMarker(0xf24428);
+const dropMarker = makeMarker(0x18a16b);
+let deliverySites=[],deliveryPicker=null;
+let destination=null, sender=null, goods='', reward=0, outfitter;
+const packages=['一包雏菊种子','一篮刚烤好的面包','一盒草莓茶','一本旅行手记'];
+const neighbors=neighborhood(scene,gltfLoader,S,CFG.riderHeight,IS_MOBILE,lightRig.apply);
 function waitingSpot(site){
   const forward=fFwd(site.q,new THREE.Vector3()),right=fRight(site.q,new THREE.Vector3());
   for(const [x,z] of [[1.55,.1],[-1.55,.1],[1.2,.72],[-1.2,.72],[1.09,0],[-1.09,0],[0,1.32]]){
@@ -1513,70 +1551,90 @@ function waitingSpot(site){
   }
 }
 dropMarker.visible = false;
-let taskNoticeTimer = 0;
 function showTaskNotice() {
   const bar = document.querySelector('.taskbar');
-  clearTimeout(taskNoticeTimer);
-  bar.hidden = introPreview;
-  if (!introPreview && state.phase === 'pickup') taskNoticeTimer = setTimeout(() => { bar.hidden = true; }, 4000);
+  bar.hidden = false;
+  bar.dataset.phase = state.phase;
+  $('taskCount').textContent = '已送 ' + state.delivered;
 }
 
 function nextTask(previewSite) {
-  const site=previewSite||deliveryPicker.next(focusPos());
-  let mailbox=state.mailboxes[0];
-  if(!mailbox){mailbox=makeMailbox(site.q);state.mailboxes.push(mailbox);}
-  mailbox.position.copy(site.position);mailbox.quaternion.copy(site.q);mailbox.userData.q=site.q.clone();
-  const up=fUp(site.q,new THREE.Vector3());
-  if(!mailboxDisc)mailboxDisc=collisionWorld.addDisc(up,.5*S,'ActiveMailbox',PLANET.R);
-  else mailboxDisc.up.copy(up);
-  state.target=site.position.clone();state.targetQ=site.q.clone();
-  const name=neighbors.arrive(site);
-  if(DEBUG)console.info('Doorstep task:',JSON.stringify({phase:state.phase,building:site.id,distance:Math.round(site.distance),position:site.position.toArray()}));
-  if (state.phase === 'pickup') {
-    placeMarker(pickupMarker, state.targetQ);
-    dropMarker.visible = false;
-    $('taskTitle').textContent = '新的信件';
-    $('taskDesc').textContent = name ? `到红色邮箱旁，帮${name}寄一封信` : '去建筑门前的红色邮箱领取信件';
-    $('taskIcon').textContent = '📮';
-  } else {
-    placeMarker(dropMarker, state.targetQ);
-    pickupMarker.visible = false;
-    $('taskTitle').textContent = '送信中';
-    $('taskDesc').textContent = name ? `把信送给绿色光柱旁的${name}` : '把信送到绿色光柱下的门前邮箱';
-    $('taskIcon').textContent = '✉️';
+  const site=previewSite||deliveryPicker.next(focusPos(),state.resident?.kind,state.resident?null:fFwd(focusFrame()));
+  state.resident=site;
+  state.target=site.position.clone();
+  state.targetQ=site.q.clone();
+  neighbors.arrive(site);
+  const pickup=state.phase==='pickup';
+  if(pickup){
+    destination=null;
+    sender=site;
+    goods=packages[state.delivered%packages.length];
   }
+  placeMarker(pickup?pickupMarker:dropMarker,state.targetQ);
+  (pickup?dropMarker:pickupMarker).visible=false;
+  $('taskTitle').textContent=pickup?'找'+site.name+'接单':'送给'+site.name;
+  $('taskDesc').textContent=pickup?'靠近后与居民交谈':goods;
+  $('approach').hidden=true;
   showTaskNotice();
 }
 
-function reachTarget() {
+function canTalk() {
+  return !loading && !scenicView && state.target && arcDist(focusPos(),state.target)<CFG.reachRadius &&
+    (state.onBike ? Math.abs(state.speed)<2*S : !foot.air && !foot.swimming);
+}
+function talk() {
+  if(!canTalk() || $('mask').classList.contains('on'))return;
+  state.speed=foot.speed=0;
   neighbors.greet();
-  if (state.phase === 'pickup') {
-    state.parcel++;
-    state.phase = 'deliver';
-    toast('收到一封信 ✉️');
-    flyLetter();
-  } else {
-    state.parcel = Math.max(0, state.parcel - 1);
-    const gain = 120 + Math.floor(Math.random() * 80);
-    state.coin += gain;
+  if(state.phase==='pickup'&&!destination){
+    destination=deliveryPicker.next(focusPos(),sender.kind);
+    reward=120+Math.round(destination.distance/S*.32);
+  }
+  openPanel('talk');
+}
+function reachTarget() {
+  if(!canTalk()||!destination)return;
+  neighbors.greet();
+  state.stopTime=state.onBike ? .32 : 0;
+  if(state.phase==='pickup'){
+    state.parcel=1;
+    state.phase='deliver';
+    if(!reducedMotion.matches)flyLetter();
+    nextTask(destination);
+    toast('已接单 · 送给'+destination.name);
+  }else{
+    state.parcel=0;
+    state.coin+=reward;
+    state.delivered++;
     addXp(35);
-    state.phase = 'pickup';
-    toast('送达！+' + gain + ' 金币');
-    coinPop(gain);
+    outfitter.save();
+    state.phase='pickup';
+    toast('已送达 · +'+reward+' 金币 · +35 经验');
+    if(!reducedMotion.matches)celebrate();
+    nextTask();
   }
   syncHud();
-  nextTask();
 }
+$('approach').onclick=talk;
+$('confirmJob').onclick=()=>{
+  if($('confirmJob').hidden)return;
+  $('pClose').click();
+  reachTarget();
+};
 
 /* ---------- 输入 ---------- */
 const keys = {};
-addEventListener('keydown', e => { keys[e.code] = true; });
+addEventListener('keydown', e => {
+  if (loading || $('mask').classList.contains('on') || e.defaultPrevented || scenicView) return;
+  if (e.code === 'Space' && e.target.closest('button,[role=button]') && e.target.matches(':focus-visible')) return;
+  keys[e.code] = true;
+  if (e.code === 'Space') e.preventDefault();
+});
 addEventListener('keyup', e => { keys[e.code] = false; });
 
 $('hint').textContent = IS_MOBILE
   ? '左侧移动 · 右侧拖动镜头 · 持续向前跑 · 轻点跳'
   : 'WASD 移动 · 右侧拖动/鼠标右键转镜头 · F 上下车 · 空格跳';
-if (IS_MOBILE) document.querySelector('.intro-help').textContent = '左侧移动 · 右侧拖动镜头 · 持续向前跑 · 轻点跳';
 addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 addEventListener('gesturestart', e => e.preventDefault());
 addEventListener('contextmenu', e => e.preventDefault());
@@ -1586,13 +1644,14 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) cloc
 
 const stick = $('stick'), knob = $('knob');
 const joystick = installFloatingStick({stage:$('stage'),canvas,stick,knob,
-  enabled:() => !introPreview && !$('mask').classList.contains('on') && !document.body.classList.contains('quiet')});
+  enabled:() => !loading && !scenicView && !$('mask').classList.contains('on') && !document.body.classList.contains('quiet')});
 const stickVec = joystick.vector;
 
-let gasOn = false, brakeOn = false, jumpQueued = false;
+let gasOn = false, brakeOn = false, jumpBuffer = 0, landingTime = 0;
+function queueJump() { jumpBuffer = .14; }
 let cameraPitch = 0;
 const cameraDrag=installCameraDrag({stage:$('stage'),canvas,
-  enabled:() => !introPreview && !scenicView && !$('mask').classList.contains('on'),
+  enabled:() => !loading && !scenicView && !$('mask').classList.contains('on'),
   rotate:(yaw,pitch) => {
     const actor=state.onBike?state:foot;
     actor.camOff=THREE.MathUtils.euclideanModulo(actor.camOff+yaw+Math.PI,Math.PI*2)-Math.PI;
@@ -1600,40 +1659,81 @@ const cameraDrag=installCameraDrag({stage:$('stage'),canvas,
   }});
 installTapJump({stage:$('stage'),
   acceptsTarget:target => target === canvas || target === $('stage') || stick.contains(target),
-  enabled:() => !state.onBike && !foot.swimming && !introPreview && !scenicView && !$('mask').classList.contains('on'),
-  jump:() => { jumpQueued = true; }});
+  enabled:() => !state.onBike && !foot.swimming && !loading && !scenicView && !$('mask').classList.contains('on'),
+  jump:queueJump});
 function resetMovement() {
   for (const key of Object.keys(keys)) delete keys[key];
   joystick.reset();
   cameraDrag.reset();
   gasOn = false; brakeOn = false;
-  foot.forwardTime = 0; foot.autoRun = false; jumpQueued = false;
+  foot.forwardTime = 0; foot.autoRun = false; jumpBuffer = 0;
 }
 addEventListener('blur',resetMovement);
 document.addEventListener('visibilitychange',() => { if (document.hidden) resetMovement(); });
 if ($('btnRide')) $('btnRide').addEventListener('click', toggleRide);
 addEventListener('keydown', e => {
-  if (e.code === 'KeyF') toggleRide();
-  if (e.code === 'Space' && !state.onBike) jumpQueued = true;
+  if (e.repeat || loading || scenicView || $('mask').classList.contains('on')) return;
+  if (e.code === 'KeyE') talk();
+  if (e.code === 'KeyF' && !scenicView) toggleRide();
+  if (e.code === 'Space' && keys.Space && !state.onBike && !foot.swimming && !scenicView) queueJump();
 });
 
-const PANELS = {
-  bag: ['🎒 背包', [['✉️', '平信'], ['📦', '包裹'], ['🥤', '汽水'], ['🔧', '扳手'], ['🗺️', '地图'], ['🎫', '优惠券']]],
-  task: ['📒 任务笔记', [['📮', '取信'], ['🏠', '送信'], ['⭐', '好评'], ['⏱️', '限时'], ['🏅', '成就'], ['🧧', '红包']]],
-  shop: ['🛒 商店', [['🛵', '车辆改装'], ['⚡', '电量+'], ['🎽', '皮肤'], ['🧰', '扩容'], ['🔔', '喇叭'], ['💡', '车灯']]]
-};
-document.querySelectorAll('.bbtn').forEach(b => b.addEventListener('click', () => {
+function openPanel(panel) {
   resetMovement();
-  const [title, cells] = PANELS[b.dataset.panel];
-  $('pTitle').textContent = title;
-  $('pList').innerHTML = cells.map(([e, t]) => `<div class="cell"><em>${e}</em>${t}</div>`).join('');
+  const list = $('pList');
+  outfitter.close();
+  list.replaceChildren();
+  $('mask').dataset.panel=panel;
+  $('confirmJob').hidden=panel!=='talk';
+  $('pClose').textContent=panel==='talk'?'稍后再来':'返回街道';
+  const line = (label,value) => {
+    const row = document.createElement('div');
+    const detail = document.createElement('b');
+    detail.textContent = value;
+    row.append(label,detail);
+    list.append(row);
+  };
+  if(panel==='talk'){
+    const pickup=state.phase==='pickup';
+    $('pTitle').textContent=state.resident.name;
+    const message=document.createElement('p');
+    message.className='speech';
+    message.textContent=pickup?'能帮我把'+goods+'送给'+destination.name+'吗？':'是'+sender.name+'寄来的'+goods+'！辛苦你跑这一趟啦。';
+    list.append(message);
+    line('送给'+destination.name,Math.round(destination.distance/S)+' 米');
+    line('委托报酬',reward+' 金币 · 35 经验');
+    $('confirmJob').textContent=pickup?'接受委托':'交付包裹';
+  } else if (panel === 'task') {
+    $('pTitle').textContent = '任务笔记';
+    line($('taskTitle').textContent, $('dist').textContent);
+    line($('taskDesc').textContent, IS_MOBILE?'点击对话':'按 E 对话');
+    line('本次送达', state.delivered + ' 单');
+    if(destination)line('委托报酬',reward+' 金币 · 35 经验');
+  } else if (panel==='bag'||panel==='shop'){
+    $('pTitle').textContent=panel==='bag'?'小熊背包':'星球车行';
+    outfitter.open(panel,list,state.parcel?goods:'暂无包裹');
+  } else {
+    $('pTitle').textContent = '操作指南';
+    line('居民委托',IS_MOBILE?'靠近后点对话':'靠近后按 E 对话');
+    line('骑行', IS_MOBILE?'左侧上推加速，下拉减速':'WASD 或方向键 · 空格刹车');
+    line('上下车', IS_MOBILE?'停稳后点爪印':'停稳后按 F');
+    line('步行', IS_MOBILE?'持续前推跑步，轻点空白跳跃':'持续前进跑步，空格跳跃');
+    line('转动镜头', '拖动画面右侧');
+    line('远眺星球', IS_MOBILE?'点击小地图':'V 或点击小地图');
+  }
   $('mask').classList.add('on');
-}));
+  (panel==='talk'?$('confirmJob'):$('pClose')).focus();
+}
+document.querySelectorAll('.bbtn').forEach(button => button.addEventListener('click', () => openPanel(button.dataset.panel)));
 document.querySelectorAll('.bbtn').forEach(b => b.addEventListener('keydown', e => {
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); }
 }));
-$('pClose').onclick = () => $('mask').classList.remove('on');
-$('btnGear').onclick = () => toast('Demo 版本 · 送信赚金币升级');
+$('pClose').onclick = () => {
+  $('mask').classList.remove('on');
+  $('confirmJob').hidden=true;
+  outfitter.close();
+};
+$('btnGear').onclick = () => openPanel('help');
 function syncMapView() {
   for (const id of ['mini', 'mapLocation']) {
     const target = $(id);
@@ -1656,7 +1756,6 @@ for (const id of ['mini', 'mapLocation']) {
     if (!e.repeat) toggleView();
   });
 }
-$('btnGear').onclick = () => toast(IS_MOBILE ? '左侧移动 · 右侧拖动镜头 · 轻点跳跃 · 地图远眺' : '右侧拖动/鼠标右键转镜头 · 持续向前跑 · 空格跳 · V 远眺');
 $('btnQuiet').onclick = () => {
   joystick.reset();
   const quiet = document.body.classList.toggle('quiet');
@@ -1664,7 +1763,11 @@ $('btnQuiet').onclick = () => {
   $('btnQuiet').setAttribute('aria-pressed', String(quiet));
 };
 addEventListener('keydown', e => {
-  if (e.repeat || introPreview) return;
+  if (e.repeat || loading) return;
+  if ($('mask').classList.contains('on')) {
+    if (e.code === 'Escape') $('pClose').click();
+    return;
+  }
   if (e.code === 'KeyV') toggleView();
   if (e.code === 'KeyH') $('btnQuiet').click();
 });
@@ -1818,6 +1921,7 @@ function autoSteer(q) {
 
 const _plQ = new THREE.Quaternion();
 function updatePlayer(dt) {
+  state.stopTime = Math.max(0, state.stopTime - dt);
   let th = 0, st = 0;
   /* 自动驾驶（?auto / 自测）：朝任务点打方向。两个必须处理的细节——
      一是快到了要收油（到达判定要求车速低于 6m/s，全油门会以 50km/h 冲过标记）；
@@ -1853,7 +1957,18 @@ function updatePlayer(dt) {
     else state.speed -= CFG.accel * 0.5 * (-th) * dt;
   }
   state.speed -= state.speed * CFG.drag * dt;
-  if (keys.Space) state.speed -= Math.sign(state.speed) * CFG.brake * 1.2 * dt;
+  if (keys.Space) state.speed = Math.sign(state.speed) * Math.max(0, Math.abs(state.speed) - CFG.brake * 1.2 * dt);
+  if (state.stopTime > 0) {
+    state.speed = 0;
+  }
+  if (state.target) {
+    const remaining = arcDist(player.position, state.target) - CFG.reachRadius;
+    if (remaining < 6 * S) {
+      const limit = Math.sqrt((1.25 * S) ** 2 + 2 * CFG.brake * Math.max(0, remaining));
+      state.speed = clamp(state.speed, -limit, limit);
+      if(remaining<0 && !th)state.speed=0;
+    }
+  }
   state.speed = clamp(state.speed, -5 * S, CFG.maxSpeed);
   if (Math.abs(state.speed) < 0.05 * S) state.speed = 0;
 
@@ -1920,16 +2035,6 @@ function updateFoot(dt) {
     if (foot.speed < 0.05 * S) foot.speed = 0;
   }
 
-  if (jumpQueued) {
-    jumpQueued = false;
-    if (!foot.air && !foot.swimming) {
-      foot.air = true;
-      foot.vy = CFG.jumpVel;
-      boy.cur = '';
-      playAnim('jump', { fade: 0.06, once: true, speed: 1.35 });
-    }
-  }
-
   if (!slide(foot.q, _ftQ, foot.speed * dt, CFG.footRadius, true)) foot.speed *= 0.3;
   foot.q.copy(_ftQ);
   foot.camOff += orbitStep;
@@ -1938,7 +2043,7 @@ function updateFoot(dt) {
   const swimming = inWater && waterSurfaceR(_ftU) - groundR(_ftU) > (foot.swimming ? .58 : .68) * S;
   if (swimming !== foot.swimming) {
     foot.swimming = swimming;
-    if (swimming) { foot.air = false; foot.vy = 0; foot.h = 0; toast('开始游泳 · 摇杆划水'); }
+    if (swimming) { jumpBuffer = 0; foot.air = false; foot.vy = 0; foot.h = 0; toast('开始游泳 · 摇杆划水'); }
   }
 
   /* 高度只在「离地」这一维上算重力，方向由 frame 的本地 up 给出 */
@@ -1948,13 +2053,29 @@ function updateFoot(dt) {
     if (foot.h <= 0 && foot.vy < 0) {
       foot.h = 0;
       foot.air = false;
+      landingTime = .18;
       foot.vy = 0;
       boy.cur = '';
     }
   } else {
     foot.h += (0 - foot.h) * Math.min(1, dt * 10);
   }
+  if (jumpBuffer > 0 && !foot.air && !foot.swimming) {
+    jumpBuffer = landingTime = 0;
+    foot.air = true;
+    foot.vy = CFG.jumpVel;
+    boy.cur = '';
+    playAnim('jump', { fade: .06, once: true, speed: 1.35 });
+  }
+  jumpBuffer = Math.max(0, jumpBuffer - dt);
+  landingTime = Math.max(0, landingTime - dt);
+  const stretch = reducedMotion.matches || foot.swimming ? 0 :
+    foot.air ? .06 * Math.abs(foot.vy / CFG.jumpVel) : -.10 * Math.sin(Math.PI * landingTime / .18);
+  walkerRig.scale.set(1 - stretch * .5, 1 + stretch, 1 - stretch * .5);
   syncBody(walker, foot.q, foot.h, foot, Math.min(1, dt * 10));
+  footShadow.visible = !foot.swimming;
+  footShadow.position.y = .09 - foot.h;
+  footShadow.material.uniforms.strength.value = .46 / (1 + foot.h);
 
   if (!foot.air) {
     if (foot.swimming) playAnim('swim', { fade: .25, speed: foot.speed > .2 ? clamp(foot.speed / (1.35 * S), .7, 1.4) : .55 });
@@ -2011,10 +2132,16 @@ function updateCamera(dt) {
   }
 
   /* 跟随镜头按场景尺度 S 定位；速度本身已经乘过 S。 */
-  const wide = scenicView || introPreview;
+  const wide = scenicView;
+  const rush = wide || !state.onBike || reducedMotion.matches ? 0 : THREE.MathUtils.smoothstep(state.speed / S, 3, 13);
+  const fov = wide ? 48 : THREE.MathUtils.damp(camera.fov, 48 + 5 * rush, 5, dt);
+  if (Math.abs(camera.fov - fov) > .001) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
   const overviewNoFog = scenicView;
-  const fogNear = overviewNoFog ? 1000000 : (introPreview ? 5000 : CFG.fog[0]);
-  const fogFar = overviewNoFog ? 1000001 : (introPreview ? 7000 : CFG.fog[1]);
+  const fogNear = overviewNoFog ? 1000000 : CFG.fog[0];
+  const fogFar = overviewNoFog ? 1000001 : CFG.fog[1];
   scene.fog.near += (fogNear - scene.fog.near) * Math.min(1, dt * 6);
   scene.fog.far += (fogFar - scene.fog.far) * Math.min(1, dt * 6);
   atmosphere.setOverview(overviewNoFog);
@@ -2022,7 +2149,7 @@ function updateCamera(dt) {
     // Scenic view is an actual orbital shot: aim at the planet centre and
     // place the camera far enough out that the complete sphere fits on both
     // desktop and portrait phone viewports.
-    const scenicDistance = overviewDistance(PLANET.R, camera.fov, camera.aspect) * (introPreview ? .90 : 1);
+    const scenicDistance = overviewDistance(PLANET.R, camera.fov, camera.aspect);
     _scenicDir.copy(_cUp).normalize();
     camGoal.copy(PLANET.C).addScaledVector(_scenicDir, scenicDistance);
     camera.position.lerp(camGoal, Math.min(1, dt * 2.4));
@@ -2056,7 +2183,13 @@ function updateMarkers(dt, time) {
   $('dist').textContent = Math.round(d / S) + ' m';
   navigationOffset(focusFrame(),p,state.target,_navOffset);
   $('arw').style.transform = `rotate(${distanceArrowRotation(_navOffset) * 180 / Math.PI}deg)`;
-  if (d < CFG.reachRadius && Math.abs(focusSpeed()) < 2 * S) reachTarget();
+  const angle=Math.atan2(_navOffset.x,-_navOffset.y)*180/Math.PI;
+  const direction=Math.abs(angle)>145?'在身后':Math.abs(angle)<17?'正前方':(angle<0?'左':'右')+(Math.abs(angle)<90?'前方':'后方');
+  const desc=canTalk()?'可以交谈':direction+' · '+(state.phase==='pickup'?'委托人':'收件人');
+  if($('taskDesc').textContent!==desc)$('taskDesc').textContent=desc;
+  const action=(IS_MOBILE?'':'E  ·  ')+(state.phase==='pickup'?'与'+state.resident.name+'交谈':'交给'+state.resident.name);
+  $('approach').hidden=!canTalk();
+  if($('approach').textContent!==action)$('approach').textContent=action;
 }
 
 /* ---------- 主循环 ---------- */
@@ -2075,13 +2208,13 @@ function fitStage() {
 }
 let renderScale=1,frameBudget=0,frameCount=0,slowWindows=0,fastWindows=0;
 function adjustResolution(raw){
-  if(bench||introPreview||document.hidden||raw>.25)return;
-  frameBudget+=raw;frameCount++;
+  if(bench||loading||document.hidden||raw>.9||raw<=0)return;
+  frameBudget+=Math.min(.25,raw);frameCount++;
   if(frameBudget<1.5)return;
   const fps=frameCount/frameBudget;frameCount=frameBudget=0;
   slowWindows=fps<47?slowWindows+1:0;fastWindows=fps>57?fastWindows+1:0;
   if(slowWindows<2&&fastWindows<6)return;
-  const next=clamp(renderScale+(slowWindows>=2?-.1:.05),.75,1);
+  const next=clamp(renderScale+(slowWindows>=2?-.1:.05),IS_MOBILE ? .68 : .75,1);
   slowWindows=fastWindows=0;
   if(Math.abs(next-renderScale)>.01){renderScale=next;resize();}
 }
@@ -2139,30 +2272,33 @@ function loop() {
   const time = clock.elapsedTime;
   if(bench)measureFrame(time,raw);
   adjustResolution(raw);
-  if (!introPreview) {
+  const paused = $('mask').classList.contains('on') || scenicView;
+  if (!loading && !paused) {
     if (state.onBike) updatePlayer(dt);
     else updateFoot(dt);
   }
-  if (boy.mixer) boy.mixer.update(dt);
-  updateTraffic(dt);
+  if (boy.mixer && !paused) boy.mixer.update(dt);
+  if (!paused) updateTraffic(dt);
   updateCamera(dt);
   updatePlanetClipping(camera, PLANET.C, PLANET.R);
-  if (!introPreview) updateMarkers(dt, time);
+  if (!loading && !$('mask').classList.contains('on')) updateMarkers(dt, time);
 
   const fp = focusPos();
   fUp(focusFrame(), _lpU);
   horizonCull(focusFrame());
-  streetDressing?.update(camera.position,scenicView||introPreview);
-  sunnyStreets?.update(camera.position,scenicView||introPreview);
+  streetDressing?.update(camera.position,scenicView);
+  sunnyStreets?.update(camera.position,scenicView);
   _lpN.copy(YAXIS).addScaledVector(_lpU, -YAXIS.dot(_lpU));
   if (_lpN.lengthSq() < 1e-6) fFwd(focusFrame(), _lpN);
   _lpN.normalize();
   _lpE.crossVectors(_lpN, _lpU).normalize();
 
   atmosphere.update(camera, fp, _lpU, _lpE, _lpN);
-  updateSeeds(time, fp, _lpU, _lpE, _lpN);
+  lightRig.orient(_lpU);
+  updateSeeds(time, fp, _lpU, _lpE, _lpN, camera, !scenicView && !reducedMotion.matches && !paveDir(_lpU));
   lakeside?.update(time);
-  beachPrints?.update(time,walker.position,!introPreview&&!scenicView&&!state.onBike&&!foot.air&&!foot.swimming&&foot.speed>.2);
+  beachPrints?.update(time,walker.position,!loading&&!scenicView&&!state.onBike&&!foot.air&&!foot.swimming&&foot.speed>.2);
+  updateGardens?.(fp,scenicView);
   if (meadowPlants) {
     meadowPlants.setVisible(!scenicView);
     if (!scenicView) meadowPlants.update(time, fp);
@@ -2204,6 +2340,7 @@ function loop() {
 /* ---------- 启动 ---------- */
 async function boot() {
   resize();
+  const environmentReady=lightRig.load(fetchAsset).catch(error=>console.warn('Sky light unavailable',error));
   const c = await openCache();
   if (c) {
     const cached = await withTimeout(c.match('./assets/planet-city.fbx'), 6000, null);
@@ -2354,7 +2491,8 @@ async function boot() {
 
   setProgress(0.6, '计算碰撞地图…');
   bakeOcc(city);
-  setProgress(0.63, '种下草叶与圆形小花…');
+  updateGardens=treeGardens(scene,city,up=>!paveDir(up)&&!blockedDir(up));
+  setProgress(0.63, '种下雏菊和蒲公英…');
   const meadowField = scatterMeadow(city.getObjectByName('Planet'), (point, up) => {
     const cell = cellOf(up, GRID.ow, GRID.oh), x = cell % GRID.ow, y = Math.floor(cell / GRID.ow);
     // Leave a full raster-cell margin around pavement and solid footprints.
@@ -2404,6 +2542,7 @@ async function boot() {
   toonify(bikeRoot, { map: inkTexture(await loadTex('./assets/motuo_basecolor.jpg'), { threshold: 0.16 }) });
   const bikeFlat = flatten(bikeRoot);
   const bikeMesh = new THREE.Mesh(bikeFlat.geometry, bikeFlat.material);
+  bikeMesh.name='BikeBody';
   bikeMesh.castShadow = true;
   bikeMesh.receiveShadow = true;
   if (OBJECT_INK) applyObjectInk(bikeMesh, 1.05);
@@ -2445,8 +2584,14 @@ async function boot() {
   boy.pivot.position.copy(boy.seat);
   setRideBtn();
 
-  setProgress(0.93, '投放邮箱…');
-  state.q.copy(pickSpawn());
+  rig.updateWorldMatrix(true,true);
+  lightRig.apply(bikeHolder);
+  outfitter=createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud});
+  syncHud();
+  setProgress(0.93, '寻找街坊…');
+  const flowerLane=new THREE.Quaternion(-.13876802,-.56152199,-.55541568,.59745285).normalize();
+  const useFlowerLane=!DEBUG&&!SELFTEST&&!blockedAt(flowerLane,CFG.bikeRadius)&&dirClear(flowerLane,48,CFG.bikeRadius);
+  state.q.copy(useFlowerLane?flowerLane:pickSpawn());
   // Reproducible art review point; ordinary gameplay keeps its normal spawn.
   const reviewBuilding = new URLSearchParams(location.search).get('streetview');
   if (DEBUG && reviewBuilding) {
@@ -2506,11 +2651,7 @@ async function boot() {
     return false;
   };
   deliverySites=collectDeliverySites(city,{center:PLANET.C,project:projectDoorPoint,accept:doorstepClear});
-  if(deliverySites.length<4)throw new Error('没有找到足够的安全建筑门前邮箱位置');
-  deliveryPicker=createDeliveryPicker(deliverySites,{distance:arcDist,available:site=>{
-    const forward=fFwd(site.q,new THREE.Vector3());
-    return doorstepClear(site,forward,projectDoorPoint);
-  }});
+  if(deliverySites.length<4)throw new Error('未找到足够的安全街边站位');
   if(DEBUG)console.info('Doorstep sites:',JSON.stringify({count:deliverySites.length}));
   setProgress(0.96, '布置车流与街景…');
   placeParked(carVariants.length-(IS_MOBILE?4:6));
@@ -2524,7 +2665,10 @@ async function boot() {
     if(blockedAt(q,1.15))return null;
     return {q,position:framePos(q,.025,new THREE.Vector3())};
   });
-  const population=neighbors.populate(deliverySites,waitingSpot,routes);
+  const population=await neighbors.populate(deliverySites,waitingSpot,routes);
+  deliverySites=deliverySites.map(neighbors.resident).filter(Boolean);
+  if(new Set(deliverySites.map(site=>site.kind)).size<2)throw new Error('居民模型尚未加载，请重试');
+  deliveryPicker=createDeliveryPicker(deliverySites,{distance:arcDist,scale:S});
   if(DEBUG)console.info('Town',population,sunnyStreets.stats);
   if(DEBUG)console.info('Toon traffic models:',JSON.stringify(traffic.map(c=>({name:c.mesh.userData.vehicleName,alive:c.alive}))));
   if (beachView||/(\?|&)foot/.test(location.search)) dismount();
@@ -2532,12 +2676,12 @@ async function boot() {
     const { verifyPandaGame } = await import('./tools/panda-game-check.js');
     verifyPandaGame({T:THREE,foot,state,boy,walker,player,PLANET,S,CFG,keys,camera,
       updateFoot,updateCamera,syncBody,dismount,mount,blockedAt,frameFromDir,turn,
-      queueJump:()=>{jumpQueued=true;}});
+      queueJump});
   }
 
   syncHud();
   const preview=DEBUG&&new URLSearchParams(location.search).get('neighbors');
-  nextTask(preview&&deliverySites.find(s=>neighbors.kind(s)===preview));
+  nextTask(preview&&deliverySites.find(site=>site.kind===preview));
   if(preview){
     const dir=fFwd(state.targetQ,new THREE.Vector3());
     const up=state.target.clone().sub(PLANET.C).addScaledVector(dir,5.5*S).normalize();
@@ -2559,6 +2703,10 @@ async function boot() {
   }
   if (/(\?|&)fx/.test(location.search)) setInterval(() => { flyLetter(); coinPop(128); }, 700);
   setProgress(1, '出发！');
+  await environmentReady;
+  lightRig.apply(scene);
+  horizonCull(focusFrame());
+  loading=false;
   $('loading').style.display = 'none';
   renderScene();
 
@@ -2570,7 +2718,7 @@ async function boot() {
       gasOn = !!opts.run;
       stickVec.x = 0; stickVec.y = -1;
       if (opts.stop) { stickVec.y = 0; gasOn = false; }
-      if (opts.jump) jumpQueued = true;
+      if (opts.jump) queueJump();
       const p0 = walker.position.clone();
       const q0 = snap();
       let air = 0, maxH = 0;
@@ -2635,6 +2783,7 @@ async function boot() {
       if (state.target && arcDist(player.position, state.target) < CFG.reachRadius
         && Math.abs(state.speed) < 6) {
         if (state.phase === 'pickup') got++; else put++;
+        if (!destination) destination=deliveryPicker.next(focusPos(),sender.kind);
         reachTarget();
       }
     }
@@ -2695,22 +2844,8 @@ async function boot() {
     return;
   }
 
-  if (DEBUG) { loop(); return; }
-  const gate = $('start');
-  gate.classList.add('on');
-  document.body.classList.add('welcome');
-  const enterGame = () => {
-    if(!introPreview)return;
-    gate.classList.remove('on');
-    document.body.classList.remove('welcome');
-    introPreview = false;
-    introModels?.dispose();introModels=null;
-    showTaskNotice();
-    resize();
-    clock.getDelta();
-  };
-  try { introModels=await createIntroModels({renderer,gate,button:$('btnStart'),onStart:enterGame}); }
-  catch(error){console.error('Intro models:',error);$('btnStart').addEventListener('click',enterGame,{once:true});}
+  clock.getDelta();
+  toast(IS_MOBILE?'沿箭头找居民 · 靠近后点对话':'WASD 骑行 · 靠近居民按 E 对话');
   loop();
 }
 

@@ -98,9 +98,10 @@ export function authoredTreeMaterial(palettes,leafMask=null) {
   const material=new T.MeshLambertMaterial({name:'Tree2_AuthoredToon'});
   const vec=c=>`vec3(${c.map(x=>x.toFixed(7)).join(',')})`;
   material.onBeforeCompile=shader=>{
-    shader.vertexShader='varying float crownHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-      crownHeight=smoothstep(.35,1.,position.y);`);
-    shader.fragmentShader='varying float crownHeight;\n'+shader.fragmentShader;
+    shader.vertexShader='varying float crownHeight,orchard;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+      crownHeight=smoothstep(.28,.94,position.y);
+      orchard=sin(dot(modelMatrix[3].xyz,vec3(.032,.082,.024)));`);
+    shader.fragmentShader='varying float crownHeight,orchard;\n'+shader.fragmentShader;
     // Recreate the Blend's Shader-to-RGB colour ramp in the game renderer.
     // Normals and the scene sun drive discrete authored colours, not a baked light texture.
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -114,11 +115,13 @@ export function authoredTreeMaterial(palettes,leafMask=null) {
         treeColor=mix(${vec(palettes.canopy[0])},${vec(palettes.canopy[1])},smoothstep(-.44,-.16,lightBand));
         treeColor=mix(treeColor,${vec(palettes.canopy[2])},smoothstep(.06,.32,lightBand));
         treeColor=mix(treeColor,${vec(palettes.canopy[3])}+vec3(.069,.037,-.012),smoothstep(.53,.78,lightBand));
-        treeColor+=vec3(.012,.024,.014)+vec3(.057,.055,.009)*crownHeight*smoothstep(.68,1.06,lightBand);
+        treeColor=mix(treeColor*vec3(.46,.89,1.21)+vec3(.014,.033,.046),treeColor*vec3(1.3,1.06,.84),crownHeight);
+        treeColor+=vec3(.133,.096,.021)*crownHeight*smoothstep(.5,.96,lightBand);
+        treeColor=mix(treeColor,mix(vec3(.30,.108,.129),vec3(1.,.635,.582),smoothstep(-.42,.85,lightBand)),smoothstep(.84,.99,orchard)*.9);
       } else {
         treeColor=treeLight<.05?${vec(palettes.bark[0])}:treeLight<.5?${vec(palettes.bark[1])}:${vec(palettes.bark[2])};
       }
-      outgoingLight=treeColor;
+      outgoingLight=treeColor*(vec3(.21,.28,.38)+outgoingLight*.85)+vec3(.23,.14,.018)*crownHeight*max(0.,treeLight);
       #include <opaque_fragment>`);
   };
   material.customProgramCacheKey=()=> 'authored-tree2-ramp-v1';

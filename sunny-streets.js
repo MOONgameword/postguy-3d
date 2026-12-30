@@ -55,14 +55,14 @@ function probe(geometry) {
 export function installSunnyStreets(city, layout, variants, {mobile=false}={}) {
   city.updateMatrixWorld(true);
   const root = new T.Group(); root.name = 'SunnyStreets'; city.add(root);
-  const byAnchor = new Map(), probes = new Map(), replaced = new Set();
+  const byAnchor = new Map(), probes = new Map(), replaced = new Set(), sides=new Map();
   const bounds = new Map(variants.map(v=>[v.name,v.near.boundingBox]));
   for (const p of layout.placements) {
     if (!p.anchor || p.ground) continue;
     if (!byAnchor.has(p.anchor)) byAnchor.set(p.anchor,[]);
     byAnchor.get(p.anchor).push(p);
   }
-  const groups = [], stats = {buildings:0,awnings:0,signs:0,planters:0,visible:0};
+  const groups = [], stats = {buildings:0,awnings:0,signs:0,planters:0,lanterns:0,gardens:0,visible:0};
   const unitX = new T.Vector3(1,0,0), matrix = new T.Matrix4();
   const rot = new T.Quaternion(), pos = new T.Vector3(), scale = new T.Vector3();
   const inverse = city.matrixWorld.clone().invert();
@@ -135,6 +135,17 @@ export function installSunnyStreets(city, layout, variants, {mobile=false}={}) {
       if (!home && !apartment) {
         const sw = Math.min(w*.84,2.48);
         sign(x,y-drop-.105,end+.083,sw,.46);
+        for(const edge of [-1,1]){
+          const hook=x+edge*(w*.5-.24);
+          const top=y-drop-.11;
+          if(Math.abs(hook-x)<sw*.5+.18||!fits(hook,top-.62,end-.42,.36,.63,.4))continue;
+          const red=traditional||!!(seed&4);
+          box(ink,hook,top-.107,end-.21,.031,.26,.031);
+          part(1,red?0xf26541:0xffce76,hook,top-.36,end-.21,.364,.48,.364);
+          for(const seam of [.16,-.16])box(ink,hook,top-.36+seam,end-.21,.228,.042,.228);
+          box(red?0xffb958:0xd66038,hook,top-.58,end-.21,.046,.14,.046);
+          stats.lanterns++;
+        }
         shades.forEach(p=>replaced.add(p));
       }
       stats.awnings++;
@@ -203,6 +214,64 @@ export function installSunnyStreets(city, layout, variants, {mobile=false}={}) {
       if (max.y>7 && (seed&7)!==0) {
         const u=width*.214*side, y=installed ? 4.13 : 5.54;
         if ((seed&3)!==1 || !screen(u,y,.88,1.18)) planter(u,y,1.48) || planter(-u,y,1.36);
+      }
+    }
+    for(const edge of [side,-side]){
+      const anchor=(min.x+max.x)*.5+edge*(width*.5-1.18);
+      const mount=socket(anchor,1.05,1.8);
+      if(!mount||Math.abs(anchor)<2.1||!fits(anchor,.25,mount.z-.06,1.98,1.39,.59))continue;
+      const depth=mount.z+.24;
+      supports(mount,.6,depth+.12,.12);
+      box(cedar,anchor,.66,depth,1.94,.11,.48);
+      for(let index=-1;index<=1;index++){
+        const offset=anchor+index*.62;
+        const pot=home?0xba6442:index===0?accent:ivory;
+        box(pot,offset,.87,depth,.44,.33,.39);
+        box(pot,offset,1.04,depth,.5,.085,.44);
+        for(let stem=-1;stem<=1;stem++){
+          const height=1.2+((seed+index*7+stem*13)&3)*.054;
+          const spot=offset+stem*.15;
+          part(1,stem===0?0x82b551:0x368357,spot,height-.11,depth,.33,.36,.37);
+          part(1,[0xffc23e,0xff7391,0xfff2c8][(seed+index+4)%3],spot,height+.07,depth+.09,.169,.156,.18);
+        }
+      }
+      stats.gardens++;
+      if(!apartment)break;
+    }
+    if(!apartment && max.z-min.z>3.6){
+      if(!sides.has(geo)){
+        const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({side:T.DoubleSide}));
+        const ray=new T.Raycaster(),panels=[];
+        for(const sign of [-1,1]){
+          const center=(min.z+max.z)*.5;
+          const checks=[];
+          ray.ray.direction.set(-sign,0,0);
+          for(const height of [1.1,1.86,2.46])for(const offset of [-1.15,0,1.15]){
+            ray.ray.origin.set(sign>0?max.x+1:min.x-1,height,center+offset);
+            const hit=ray.intersectObject(mesh,false)[0];
+            if(hit&&Math.abs(hit.face.normal.x)>.98)checks.push(hit.point.x);
+          }
+          if(checks.length===9&&Math.max(...checks)-Math.min(...checks)<.12)
+            panels.push({center,sign,wall:sign>0?Math.max(...checks):Math.min(...checks)});
+        }
+        sides.set(geo,panels);
+        mesh.material.dispose();
+      }
+      for(const {center,sign,wall} of sides.get(geo)){
+        if(!fits(wall+sign*.21,.83,center-1.32,.56,1.94,2.64))continue;
+        const frameX=wall+sign*.11;
+        box(ink,wall+sign*.053,1.84,center,.12,1.57,2.36);
+        box(0x769297,frameX,1.86,center,.08,1.34,2.2);
+        for(const offset of [-1,-.5,0,.5,1])box(cedar,wall+sign*.16,1.86,center+offset*1.12,.08,1.4,.058);
+        box(cedar,wall+sign*.16,2.12,center,.09,.066,2.23);
+        box(0x44575a,wall+sign*.23,2.67,center,.54,.105,2.62);
+        box(cedar,wall+sign*.22,1.1,center,.48,.28,2.24);
+        for(let plant=0;plant<7;plant++){
+          const along=center+(plant-3)*.304;
+          part(1,plant%2?0x558147:0x7bae58,wall+sign*.34,1.31,along,.42,.33,.51);
+          part(1,(plant+seed)%2?0xffbf50:0xff7766,wall+sign*.44,1.44,along,.148,.16,.16);
+        }
+        stats.planters++;
       }
     }
     if (parts.length) groups.push({house,position:house.getWorldPosition(new T.Vector3()),parts});

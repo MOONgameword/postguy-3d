@@ -32,27 +32,31 @@ export function collectDeliverySites(city,{center=new T.Vector3(),project,accept
   return sites;
 }
 
-// Rotate distance bands, then choose randomly within the band. Recent building
-// IDs are excluded across both phases, so deliveries cannot bounce between two doors.
-export function createDeliveryPicker(sites,{distance,random=Math.random,available=()=>true}={}) {
-  const recent=[];let lastDistance=null,lastBand=-1;
+export function createDeliveryPicker(sites,{distance,random=Math.random,scale=3}={}) {
+  const recent=[];
+  let lastBand=-1;
   return {
-    next(origin){
-      let choices=sites.filter(s=>available(s)).map(site=>({site,d:distance(origin,site.position)}));
-      if(!choices.length)throw new Error('没有可到达的建筑门前邮箱位置');
-      let fresh=choices.filter(x=>!recent.includes(x.site.id)&&x.d>=100);
-      if(!fresh.length)fresh=choices.filter(x=>x.site.id!==recent.at(-1)&&x.d>=40);
-      if(!fresh.length)fresh=choices.filter(x=>x.site.id!==recent.at(-1));
-      if(!fresh.length)throw new Error('需要至少两个可到达的建筑门前位置');
-      const varied=fresh.filter(x=>lastDistance===null||Math.abs(x.d-lastDistance)>=45);
-      if(varied.length)fresh=varied;
-      const bands=[[100,250],[250,450],[450,750],[750,1100]];
-      let buckets=bands.map(([min,max],i)=>({i,items:fresh.filter(x=>x.d>=min&&x.d<max)})).filter(b=>b.items.length);
-      const other=buckets.filter(b=>b.i!==lastBand);if(other.length)buckets=other;
-      const bucket=buckets.length?buckets[Math.floor(random()*buckets.length)]:{i:-1,items:fresh};
-      const chosen=bucket.items[Math.floor(random()*bucket.items.length)];
-      lastBand=bucket.i;lastDistance=chosen.d;recent.push(chosen.site.id);if(recent.length>Math.min(12,sites.length-1))recent.shift();
-      return {...chosen.site,distance:chosen.d};
+    next(origin,excludeKind,forward=null){
+      const choices=sites.filter(site=>site.kind!==excludeKind)
+        .map(site=>({...site,distance:distance(origin,site.position)}))
+        .filter(site=>site.distance>=120*scale && site.distance<=360*scale);
+      const ahead=forward?choices.filter(site=>site.position.clone().sub(origin).normalize().dot(forward)>.68):[];
+      const poolSites=ahead.length?ahead:choices;
+      const fresh=poolSites.filter(site=>!recent.includes(site.id));
+      const buckets=[[],[],[]];
+      for(const site of fresh.length?fresh:poolSites) {
+        buckets[Math.min(2,Math.floor((site.distance/scale-120)/80))].push(site);
+      }
+      const bands=[0,1,2].filter(index=>buckets[index].length);
+      if(!bands.length)throw new Error('附近没有符合距离的居民');
+      const varied=bands.filter(index=>index!==lastBand);
+      const pool=varied.length?varied:bands;
+      lastBand=pool[Math.floor(random()*pool.length)];
+      const bucket=buckets[lastBand];
+      const chosen=bucket[Math.floor(random()*bucket.length)];
+      recent.push(chosen.id);
+      if(recent.length>12)recent.shift();
+      return chosen;
     }
   };
 }

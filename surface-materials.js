@@ -5,8 +5,8 @@ import * as THREE from 'three';
 export const TURF_GLSL = `
 vec3 turfColor( float tone ) {
   // deep cool green -> fresh green -> sunny yellow-green
-  return tone < .5 ? mix( vec3(.055,.236,.098), vec3(.166,.422,.105), tone * 2. )
-                   : mix( vec3(.166,.422,.105), vec3(.402,.604,.134), tone * 2. - 1. );
+  return tone < .5 ? mix( vec3(.032,.172,.122), vec3(.118,.392,.141), tone * 2. )
+                   : mix( vec3(.118,.392,.141), vec3(.48,.653,.162), tone * 2. - 1. );
 }
 float turfGrainFactor( float grain ) { return .81 + .38 * grain; }
 // World-space meadow regions shared by the lawn and the grass blades, so a
@@ -26,7 +26,7 @@ float meadowTone( vec3 p, vec3 albedo ) {
   float lush=meadowTall(p);
   float field=meadowNoise(p/32.+vec3(.2,1.8,4.6));
   float wash=smoothstep(.32,.69,field+.14*(.5-lush));
-  return clamp(.49+.49*(wash-.5)+.19*(.5-lush)+.65*(lum-.17),0.,1.);
+  return clamp(.51+.42*(wash-.5)+.16*(.5-lush)+.39*(lum-.17),0.,1.);
 }
 `;
 

@@ -223,7 +223,7 @@ html,body { height:100%; background:#0f1418; overflow:hidden; overscroll-behavio
   .brake.img { width:50px; height:50px; right:88px; bottom:28px; }
 }
 </style>
-<link rel="stylesheet" href="./postcard.css?v=20261121-distance-align-v5">
+<link rel="stylesheet" href="./postcard.css?v=petal1">
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three.module.js",
@@ -258,14 +258,15 @@ html,body { height:100%; background:#0f1418; overflow:hidden; overscroll-behavio
       <button class="gear" id="btnGear" aria-label="操作提示"><img src="./assets/ui/final/menu.png" width="143" height="151" alt="" draggable="false"></button>
     </div>
 
-    <div class="taskbar" hidden><div class="taskicon" id="taskIcon">📮</div>
-      <div class="tasktxt"><b id="taskTitle">新的信件</b><span id="taskDesc">去红色邮箱领取下一封信</span></div>
-      <div class="taskarrow">›</div></div>
+    <div class="taskbar" hidden><div class="taskicon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><rect x="3" y="7" width="26" height="19" rx="3"/><path d="M4 9l12 10L28 9"/></svg></div>
+      <div class="tasktxt"><b id="taskTitle">新的信件</b><span id="taskDesc">找到委托人</span></div>
+      <div id="taskCount"></div></div>
 
     <canvas id="mini" width="192" height="192" role="button" tabindex="0" aria-label="星球远眺" aria-pressed="false" title="点击地图：星球远眺"></canvas>
     <div class="compass" id="mapLocation" role="button" tabindex="0" aria-label="星球远眺" aria-pressed="false" title="点击坐标：星球远眺"><span class="arw" id="arw">➤</span><span id="dist">-- m</span></div>
 
-    <div class="speed">速度<br><b id="spd">0</b> km/h</div>
+    <div class="speed"><b id="spd">0</b> km/h</div>
+    <button id="approach" hidden></button>
     <div class="hint" id="hint">摇杆前后控制车速 · 左右转向</div>
     <div id="dbg" style="position:absolute;left:8px;top:118px;max-width:58%;color:#fff;font-size:10px;line-height:1.5;
          text-shadow:0 1px 2px #000;white-space:pre-wrap;"></div>
@@ -279,24 +280,15 @@ html,body { height:100%; background:#0f1418; overflow:hidden; overscroll-behavio
       <div class="bbtn" data-panel="shop" role="button" tabindex="0" aria-label="商店"><img src="./assets/ui/final/shop-uniform.png" width="256" height="256" alt="" draggable="false"></div>
     </div>
 
-    <div class="toast" id="toast"></div>
+    <div class="toast" id="toast" role="status"></div>
     <div id="fx"></div>
     <div class="mask" id="mask">
-      <div class="panel"><h3 id="pTitle">背包</h3><div class="list" id="pList"></div>
-        <div class="close" id="pClose">关闭</div></div>
+      <div class="panel" role="dialog" aria-labelledby="pTitle"><h3 id="pTitle">背包</h3><div class="list" id="pList"></div><button id="confirmJob" hidden></button>
+        <button type="button" class="close" id="pClose">继续送信</button></div>
     </div>
   </div>
   <button id="btnQuiet" aria-pressed="false"><span>收起界面</span></button>
       <div id="loading"><div class="load-stage"><div class="bar"><i id="ldFill"></i></div><img class="loading-rider" src="./assets/ui/loading-rider-256.png" width="256" height="171" alt="" draggable="false"></div><div class="loading-label" id="loadingLabel">加载星球城市…</div><div class="tip" id="ldTip"></div><div class="err" id="ldErr"></div><button id="ldRetry">重 试</button></div>
-  <div id="start">
-    <div class="postmark" aria-hidden="true">晴日<br><span>POST / 01</span></div>
-    <div class="eyebrow">LETTERS FROM A LITTLE PLANET</div>
-    <h1>小熊快送<span>今日必达</span></h1>
-    <p class="intro-copy">风经过树梢，信会抵达。<br>骑上小车，去小小的星球上走一走。</p>
-    <button id="btnStart" aria-label="开始送货">开始送货 <span>↗</span></button>
-    <p class="intro-help">红色邮箱取信 · 绿色光柱送达<br>WASD 骑行 · F 上下车 · V 远眺星球</p>
-    <span class="intro-footnote">慢一点，也没关系。</span>
-  </div>
 </div>
 <script>
 (function () {
@@ -310,6 +302,6 @@ html,body { height:100%; background:#0f1418; overflow:hidden; overscroll-behavio
 })();
 </script>
 <style>.taskbar[hidden] { display:none !important; }</style>
-<script type="module" src="./game.js?v=animals4"></script>
+<script type="module" src="./game.js?v=light1"></script>
 </body>
 </html>

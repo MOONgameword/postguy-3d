@@ -1,7 +1,7 @@
 import * as T from 'three';
-import {excludeBlendedGrass,excludeFromOutline} from './outline-mask.js?v=20261027-v2';
+import {excludeBlendedGrass} from './outline-mask.js?v=20261027-v2';
 import { lakeMetric } from './lakeside.js?v=20261027-water-mask-v2';
-import { TURF_GLSL } from './surface-materials.js?v=20261021-granite';
+import { TURF_GLSL } from './surface-materials.js?v=petal1';
 
 export const GRASS_TEXTURE_URL = './assets/trees/grass-cards-v1-512.png';
 
@@ -103,8 +103,8 @@ export function scatterMeadow(planet, allowed = () => true) {
       if (random() > .45 + .55 * patch || lakeMetric(p) < 1.13) continue;
       up.copy(p).normalize();
       if (!allowed(p, up)) continue;
-      // Half the flower density; consume the same random values to preserve grass placement.
-      const flower = random() < .0125 + .0335 * smooth(.55, .88, patch);
+      const patchWave=Math.sin(p.x*.31+p.z*.18)*Math.cos(p.z*.25-p.y*.22);
+      const flower=random()<.032+.205*smooth(.15,.84,patchWave)+.056*smooth(.5,.91,patch);
       const k = key(Math.floor(p.x / CELL), Math.floor(p.y / CELL), Math.floor(p.z / CELL));
       if (!bins.has(k)) bins.set(k, []);
       bins.get(k).push(p.x, p.y, p.z, random(), flower ? 1 : 0);
@@ -120,6 +120,52 @@ export function scatterMeadow(planet, allowed = () => true) {
   return { bins, cellRecords, stats: { roots: count, flowers, cells: bins.size } };
 }
 
+function meadowAtlas(){
+  const canvas=document.createElement('canvas');
+  canvas.width=768;canvas.height=128;
+  const brush=canvas.getContext('2d');
+  const petals=['#fffef6','#ffca45','#ff91a5','#aaa0ff','#79cdfc'];
+  for(let index=0;index<6;index++){
+    brush.save();
+    brush.translate(index*128+64,64);
+    if(index===5){
+      const fluff=brush.createRadialGradient(0,0,2,0,0,54);
+      fluff.addColorStop(0,'#ffe6a9');
+      fluff.addColorStop(.5,'#fffcedbd');
+      fluff.addColorStop(1,'#fffce900');
+      brush.fillStyle=fluff;
+      brush.fillRect(-64,-64,128,128);
+      for(let ray=0;ray<108;ray++){
+        const size=18+35*((ray*.381966)%1);
+        brush.rotate(2.39996);
+        brush.strokeStyle='#fffbeaab';brush.lineWidth=1.6;
+        brush.beginPath();brush.moveTo(0,0);brush.lineTo(0,size);brush.stroke();
+        brush.strokeStyle='#fffef6';brush.lineWidth=2.25;
+        brush.beginPath();brush.moveTo(-4,size+5);brush.lineTo(0,size);brush.lineTo(4,size+5);brush.stroke();
+      }
+    }else{
+      const count=[11,9,6,5,5][index];
+      for(let petal=0;petal<count;petal++){
+        brush.rotate(Math.PI*2/count);
+        const tint=brush.createLinearGradient(0,6,0,55);
+        tint.addColorStop(0,index===0?'#ffdd95':'#fff1d9');
+        tint.addColorStop(.65,petals[index]);
+        tint.addColorStop(1,index===0?'#ffffff':petals[index]);
+        brush.fillStyle=tint;
+        brush.beginPath();brush.ellipse(0,29,index>1?19:10,26,.1,0,Math.PI*2);brush.fill();
+      }
+      brush.fillStyle=index===1?'#a75b28':'#ffad2e';
+      brush.beginPath();brush.arc(0,0,15,0,Math.PI*2);brush.fill();
+      brush.fillStyle='#ffe975';
+      brush.beginPath();brush.arc(-2,-3,10,0,Math.PI*2);brush.fill();
+    }
+    brush.restore();
+  }
+  const texture=new T.CanvasTexture(canvas);
+  texture.colorSpace=T.SRGBColorSpace;
+  return texture;
+}
+
 function stemGeometry() {
   const positions=[],colors=[];
   const dark=new T.Color('#4b7942'),light=new T.Color('#96b66a');
@@ -130,10 +176,60 @@ function stemGeometry() {
       positions.push(dx*x,y,dz*x);colors.push(...dark.clone().lerp(light,y/h).toArray());
     }
   }
+  for(const sign of [-1,1]){
+    const base=sign>0?.41:.65;
+    for(const [px,py,pz] of [[0,0,0],[.24,.09,.15],[.5,.32,0],[0,0,0],[.5,.32,0],[.26,.09,-.11]]){
+      positions.push(sign*px,base+py,pz);
+      colors.push(...light.toArray());
+    }
+  }
   const geo = new T.BufferGeometry();
   geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
   geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3));
   geo.computeVertexNormals(); return geo;
+}
+
+export function treeGardens(scene,city,allowed){
+  const foliage=[],object=new T.Object3D(),axis=new T.Vector3(0,1,0);
+  const lateral=new T.Vector3(),center=new T.Vector3(),normal=new T.Vector3();
+  city.traverse(tree=>{
+    if(!tree.userData.stylizedTree)return;
+    tree.getWorldPosition(center);
+    normal.copy(center).normalize();
+    const turns=mobileHash(center);
+    for(let cluster=0;cluster<3;cluster++){
+      lateral.set(1,0,0).applyQuaternion(tree.getWorldQuaternion(object.quaternion));
+      lateral.applyAxisAngle(normal,turns+cluster*2.35);
+      const point=center.clone().addScaledVector(lateral,3.6+cluster*.63);
+      if(!allowed(point.clone().normalize()))continue;
+      for(let leaf=0;leaf<5;leaf++){
+        const radius=1.25+Math.sin(turns+leaf*2)*.5;
+        object.position.copy(point).addScaledVector(normal,.35+radius*.2).addScaledVector(lateral,(leaf-2)*.81);
+        object.quaternion.setFromUnitVectors(axis,normal);
+        object.scale.set(radius*1.15,radius,radius*1.1);
+        object.updateMatrix();
+        foliage.push({matrix:object.matrix.clone(),center:point,color:[0x337358,0x568f48,0x86ad50,0x4b9161,0x80ac48][leaf]});
+      }
+    }
+  });
+  function mobileHash(point){return point.x*.31+point.z*.51;}
+  const mesh=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),new T.MeshLambertMaterial({flatShading:true}),foliage.length);
+  mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
+  scene.add(mesh);
+  const previous=new T.Vector3(Infinity,0,0),tint=new T.Color();
+  return (focus,overview)=>{
+    mesh.visible=!overview;
+    if(overview||previous.distanceToSquared(focus)<64)return;
+    previous.copy(focus);
+    mesh.count=0;
+    for(const part of foliage){
+      if(part.center.distanceToSquared(focus)>170**2)continue;
+      mesh.setMatrixAt(mesh.count,part.matrix);
+      mesh.setColorAt(mesh.count++,tint.setHex(part.color));
+    }
+    mesh.instanceMatrix.needsUpdate=true;
+    if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+  };
 }
 
 export function createMeadowPlants(scene, field, { mobile = false, model = createGrassCards() } = {}) {
@@ -143,7 +239,7 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
   // into sparse two-card tufts that fade to nothing at `range`.
   const nearRange = mobile ? 58 : 74;
   const range = nearRange * 2;
-  const densityKeep = model ? .6 : 1;
+  const densityKeep = model ? .7 : 1;
   const farRatio = .15 / densityKeep;
   const capacity = model ? (mobile ? 6800 : 16000) : (mobile ? 28000 : 64000);
   const farCapacity = model ? (mobile ? 4000 : 10000) : 0;
@@ -163,18 +259,19 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
         float growth = 1. - smoothstep(meadowRange - 28., meadowRange, distance(root, meadowFocus));
         transformed *= growth;
         // Regional height: short cropped lawn in some zones, tall tufts in others.
-        ${base ? 'transformed.y *= mix(.61, 1.52, meadowTall(root));' : ''}
+        ${base ? 'transformed.y *= mix(.66, 1.66, meadowTall(root));' : ''}
         // Project the same breeze onto each tuft's randomly rotated tangent frame.
-        float gust=.072+.079*sin(dot(root,vec3(.109,.047,.076))-meadowTime*1.43)
+        float gust=.06+.135*sin(dot(root,vec3(.109,.047,.076))-meadowTime*1.43)
                         +.032*sin(dot(root,vec3(-.22,.16,.27))-meadowTime*2.61);
         vec3 breeze=vec3(.82,.29,.49)*gust;
         vec2 sway=vec2(dot(normalize(instanceMatrix[0].xyz),breeze),dot(normalize(instanceMatrix[2].xyz),breeze));
         transformed.xz+=sway*transformed.y;
       `);
-      if (flower) shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
+      if (flower) shader.vertexShader = 'attribute float species;\n'+shader.vertexShader.replace('#include <uv_vertex>',
+        '#include <uv_vertex>\n vMapUv.x=(species+vMapUv.x)/6.;').replace('#include <project_vertex>', `
         float size = length(instanceMatrix[0].xyz);
         vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(vec3(sway.x,1.,sway.y)*1.38*growth,1.);
-        mvPosition.xy += position.xy * size * growth;
+        mvPosition.xy += position.xy * size * growth * (species>4.5 ? 1.21 : .90);
         gl_Position = projectionMatrix * mvPosition;
       `);
     };
@@ -186,11 +283,17 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
   excludeBlendedGrass(grassMaterial);
   const grass = new T.InstancedMesh(grassGeometry, grassMaterial, capacity);
   const farGrass = model?.farGeometry ? new T.InstancedMesh(model.farGeometry, grassMaterial, farCapacity) : null;
-  const stems = new T.InstancedMesh(stemGeometry(), material(), Math.ceil(capacity * .14));
-  const blooms = new T.InstancedMesh(new T.CircleGeometry(.30, 12), material(true), stems.instanceMatrix.count);
-  excludeFromOutline(stems.material);
-  excludeFromOutline(blooms.material);
-  const renderMeshes = [[grass, 'MeadowBlades'], ...(farGrass ? [[farGrass, 'MeadowFarBlades']] : []), [stems, 'MeadowStems'], [blooms, 'MeadowRoundFlowers']];
+  const stems = new T.InstancedMesh(stemGeometry(), material(), Math.ceil(capacity * .19));
+  const flowerGeometry=new T.PlaneGeometry(.94,.94);
+  const species=new T.InstancedBufferAttribute(new Float32Array(stems.instanceMatrix.count),1);
+  flowerGeometry.setAttribute('species',species);
+  const petals=material(true);
+  petals.map=meadowAtlas();
+  petals.alphaTest=.31;
+  const blooms = new T.InstancedMesh(flowerGeometry,petals,stems.instanceMatrix.count);
+  excludeBlendedGrass(stems.material);
+  excludeBlendedGrass(blooms.material);
+  const renderMeshes = [[grass, 'MeadowBlades'], ...(farGrass ? [[farGrass, 'MeadowFarBlades']] : []), [stems, 'MeadowStems'], [blooms, 'MeadowWildflowers']];
   for (const [mesh, name] of renderMeshes) {
     mesh.name = name; mesh.count = 0; mesh.frustumCulled = false;
     mesh.castShadow = false; mesh.receiveShadow = name === 'MeadowBlades' || name === 'MeadowFarBlades';
@@ -202,7 +305,6 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
     return { data, center: new T.Vector3((x + .5) * CELL, (y + .5) * CELL, (z + .5) * CELL) };
   });
   const q = new T.Quaternion(), yaw = new T.Quaternion(), axis = new T.Vector3(0, 1, 0), matrix = new T.Matrix4();
-  const colors = ['#f3ce55', '#ead9b3'].map(c => new T.Color(c));
   // Candidate pool: which cell array + offset each kept root came from. Keys pack
   // distance and pool index so an overflowing ring can be trimmed to its nearest
   // roots with one native numeric sort, keeping the edge circular.
@@ -279,8 +381,12 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
         const data = poolData[index], offset = poolOffset[index];
         const seed = place(mesh, k, data, offset);
         if (data[offset + 4] > 0 && fi < stems.instanceMatrix.count) {
-          stems.setMatrixAt(fi, matrix); blooms.setMatrixAt(fi, matrix);
-          blooms.setColorAt(fi, colors[Math.min(colors.length - 1, Math.floor(seed * colors.length))]); fi++;
+          const patch=Math.sin(data[offset]*.078+data[offset+2]*.083)+Math.cos(data[offset+1]*.11-data[offset+2]*.071);
+          const variety=seed<.19?5:seed<.43?0:Math.min(4,1+Math.floor((patch+2)*.995));
+          matrix.scale(scale.set(1,variety===5 ? 1.44 : .78+seed*.52,1));
+          stems.setMatrixAt(fi,matrix);
+          blooms.setMatrixAt(fi,matrix);
+          species.setX(fi++,variety);
         }
       }
       return n;
@@ -295,7 +401,7 @@ export function createMeadowPlants(scene, field, { mobile = false, model = creat
     }
     if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
     if (farGrass?.instanceColor) farGrass.instanceColor.needsUpdate = true;
-    if (blooms.instanceColor) blooms.instanceColor.needsUpdate = true;
+    species.needsUpdate = true;
   }
   function setVisible(visible) {
     grass.visible = visible;
