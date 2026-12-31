@@ -1,4 +1,6 @@
 const profiles={
+  rabbit:[383,.79],penguin:[286,1.05],cat:[340,.9],koala:[203,1.22],
+  monkey:[354,.77],alpaca:[226,1.01],hippo:[159,1.24],raccoon:[268,.82],
   bear:[183,1.08],fox:[319,.84],frog:[235,1.13],beaver:[259,.94],panda:[365,.92]
 };
 const vowels=[[780,1250,2520],[465,2020,2820],[395,950,2180],[620,1610,2400]];
@@ -105,7 +107,7 @@ export function createEffects(context,buses){
       case 'jump': tone(295,641,.232,.18,when,'triangle');speak('panda','嘿',when+.025);break;
       case 'land': tone(181,74,.165,.21,when);rustle(1240,.214,.17,when);break;
       case 'bump': tone(193,69,.23,.3,when,'triangle');rustle(740,.28,.29,when);speak('panda','哎',when+.09);break;
-      case 'brake': rustle(1900,.32,.155,when);tone(524,255,.21,.08,when);break;
+      case 'brake': rustle(1520,.29,.097,when);rustle(640,.22,.126,when+.06);break;
       case 'splash': rustle(1200,.65,.37,when);rustle(3900,.49,.21,when+.05);tone(305,711,.15,.12,when+.147);break;
       case 'paddle': rustle(980,.37,.21,when);tone(484,720,.093,.062,when+.11);break;
       case 'board': chime([587,784],when,.145,.115);speak('panda','出发',when+.32);break;
@@ -142,5 +144,21 @@ export function createEffects(context,buses){
       if(pitch)out.frequency.setTargetAtTime(pitch,context.currentTime,.093);
     };
   }
-  return {cue,step,speak,hush,continuous};
+  function scooter(){
+    const hub=continuous('sine',70,buses.fx);
+    const winding=continuous('sine',200,buses.fx);
+    const tread=continuous('noise',490,buses.fx);
+    const road=continuous('noise',160,buses.fx);
+    return (speed,throttle,ground,braking)=>{
+      const velocity=Math.sqrt(speed);
+      const load=velocity*throttle*(1-.65*speed);
+      const pitch=54+speed*117;
+      const soft=ground==='sand'||ground==='grass';
+      hub(.022*load,pitch);
+      winding(.007*load,2.99*pitch+8);
+      tread(speed*(soft ? .054:.037)+(braking ? .024*velocity:0), (soft?1050:660)+speed*780);
+      road(.125*velocity*(ground==='wood'?1.25:1),120+speed*225);
+    };
+  }
+  return {cue,step,speak,hush,continuous,scooter};
 }

@@ -1,5 +1,5 @@
 import {createScore} from './postcard-score.js?v=sound1';
-import {createEffects} from './island-effects.js?v=sound1';
+import {createEffects} from './island-effects.js?v=shore1';
 
 const storage='postguy-sound-v1';
 const names={music:'背景音乐',fx:'动作与交互',voice:'角色拟声',ambient:'自然环境'};
@@ -14,7 +14,7 @@ try{
 }catch{}
 
 export function createSoundscape(){
-  let context,mixer,effects,music,master,musicLevel,engine,wheels,water,wind,rail;
+  let context,mixer,effects,music,master,musicLevel,drive,water,wind,rail;
   let nextBeat=0,step=0,aboard=false,started=false,timer=null,unavailable=false;
   let terrain='paving',stride=0,clacks=0,phase='',nextCall=0,nextWave=0,lastSpeed=0;
   let nextMix=0,oldPanel=false,lastArea=false;
@@ -63,8 +63,7 @@ export function createSoundscape(){
     musicLevel.connect(echo).connect(depth).connect(mixer.music);
     music=createScore(context,musicLevel);
     effects=createEffects(context,mixer);
-    engine=effects.continuous('triangle',122,mixer.fx);
-    wheels=effects.continuous('noise',716,mixer.fx);
+    drive=effects.scooter();
     rail=effects.continuous('noise',310,mixer.fx);
     water=effects.continuous('noise',540,mixer.ambient);
     wind=effects.continuous('noise',880,mixer.ambient);
@@ -136,14 +135,13 @@ export function createSoundscape(){
     }else clacks=0;
     if(now>=nextMix){
       nextMix=now+.065;
-      engine(intensity*.052,97+intensity*211);
-      wheels(intensity*.081,450+intensity*1110);
+      drive(intensity,info.throttle,info.terrain,info.braking);
       rail(rolling*.166,293+trainSpeed*16);
       wind((.026+.028*intensity)*(paused ? .35:1),650+110*Math.sin(now*.65));
       water((.042+.026*Math.sin(now*1.3))*lake*(paused ? .4:1),485+117*Math.sin(now*.7));
     }
     if(paused){lastSpeed=0;return;}
-    if(bike&&lastSpeed>4&&lastSpeed-moving>Math.max(.1,delta*25))cue('brake');
+    if(bike&&info.braking&&lastSpeed>4&&lastSpeed-moving>Math.max(.1,delta*15))cue('brake');
     lastSpeed=bike?moving:0;
     if((walking||swimming)&&!air&&moving>.2){
       terrain=info.terrain;

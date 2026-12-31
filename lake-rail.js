@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {coachKit} from './rail-coach.js';
 import {poleSockets} from './pole-sockets.js';
-import {lakePoint,LAKE_WATER} from './lakeside.js?v=station7';
+import {lakePoint,LAKE_WATER} from './lakeside.js?v=shore2';
 
 export function createLakeRail(scene,variants,material,collision,reflections){
   const asset=name=>variants.find(item=>item.name===name).near;

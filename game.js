@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createOutfitter } from './outfitter.js?v=sound1';
-import { createSoundscape } from './soundscape.js?v=sound1';
+import { createSoundscape } from './soundscape.js?v=shore1';
 import {createSceneOutline} from './scene-outline.js?v=light1';
 import {loadPanda, PANDA_URL} from './panda-character.js?v=20260930-28';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
@@ -8,20 +8,20 @@ import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=light1';
 import { daylight } from './daylight.js?v=rail5';
-import { createLakeRail } from './lake-rail.js?v=station7';
+import { createLakeRail } from './lake-rail.js?v=shore2';
 import { installBlocks,blockPoint,plantCourts } from './districts.js?v=rail4';
-import { neighborhood, sidewalkRoutes } from './neighbors.js?v=light1';
+import { neighborhood, sidewalkRoutes } from './neighbors.js?v=shore1';
 import { installSunnyStreets } from './sunny-streets.js?v=town3';
 import { createBeachPrints } from './beach-prints.js?v=town3';
 import { decodeRoadGeometry, installRoadGeometry, installJunctionFurniture } from './road-geometry.js?v=20261014-frontage';
 import { createToonVehicleFleet } from './toon-vehicles.js?v=20261026-distance-v1';
 import { createTrafficLanes } from './traffic-lanes.js?v=20261013-01';
 import { installBuildingRoadLayout } from './building-road-layout.js?v=20261014-frontage';
-import { createLakeside, isLakeWater, lakePoint, lakePolar, lakeMetric, beachRadius, LAKE_WATER } from './lakeside.js?v=station7';
+import { createLakeside, isLakeWater, lakePoint, lakePolar, lakeMetric, beachRadius, LAKE_WATER } from './lakeside.js?v=shore2';
 import { reduceSceneDensity } from './scene-density.js?v=20261014-clean-sidewalk';
 import { raiseGrassLevel } from './grass-level.js?v=20261021-norock';
 import { createCollisionWorld, sweepSphere, decodeFootprints } from './collision-world.js?v=town3';
-import { collectDeliverySites, createDeliveryPicker } from './delivery-sites.js?v=petal1';
+import { collectDeliverySites, createDeliveryPicker } from './delivery-sites.js?v=shore1';
 import { updateTaskMarker } from './task-markers.js?v=petal1';
 import { navigationAxes, navigationOffset, distanceArrowRotation, renderHeadingMap } from './navigation-indicators.js?v=20261123-nav-direction-v2';
 import { installSurfaceMaterials } from './surface-materials.js?v=town3';
@@ -2123,6 +2123,8 @@ function updatePlayer(dt) {
   if (stickVec.y > 0.25) th -= stickVec.y;
   th = clamp(th, -1, 1);
   st = clamp(st, -1, 1);
+  state.braking=!!keys.Space||th*state.speed<0;
+  state.motorLoad=state.braking?0:Math.abs(th);
 
   if (th > 0) state.speed += CFG.accel * th * dt;
   else if (th < 0) {
@@ -2491,6 +2493,7 @@ function loop() {
   const dock=shoreDistance<55&&fp.distanceTo(stationMiddle)<30;
   const terrain=dock||ridingSteps?'wood':beachRadius(fp)?'sand':paveDir(_lpU)?'paving':'grass';
   sound.update(dt,{
+    throttle:state.motorLoad||0,braking:state.braking,
     speed:ridingSteps?4.4:Math.abs(focusSpeed())/S,bike:state.onBike,air:foot.air,swimming:foot.swimming&&!state.onBike,
     walking:ridingSteps||(!riding()&&!state.onBike),passenger:riding(),paused,terrain,
     lake:1-THREE.MathUtils.smoothstep(lakeMetric(fp),1,1.43),

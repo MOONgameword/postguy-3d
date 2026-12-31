@@ -29,6 +29,35 @@ export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius})
     float lakeHash(vec2 p){vec3 v=fract(p.xyx*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
     float lakeNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(lakeHash(i),lakeHash(i+vec2(1,0)),f.x),mix(lakeHash(i+vec2(0,1)),lakeHash(i+vec2(1,1)),f.x),f.y);}
     float caustic(vec2 p){p+=vec2(sin(p.y*.19+lakeTime*.35),cos(p.x*.17-lakeTime*.28))*1.4;float a=abs(sin(p.x*.31+sin(p.y*.23))),b=abs(sin(p.y*.29+cos(p.x*.27)));return pow(1.0-min(a,b),14.0);}
+    float cove(vec2 pos){
+      float bend=lakeNoise(pos*.093);
+      return 1.46*sin(dot(pos,vec2(.18,.105))+2.8*bend)
+           + .72*sin(dot(pos,vec2(-.39,.21))+bend)
+           + 1.06*(lakeNoise(pos*.41)-.5);
+    }
+    float swash(vec2 pos,float time){
+      float drift=lakeNoise(pos*.14+vec2(time*.15,-time*.09));
+      float swell=sin(time*1.54+dot(pos,vec2(.11,-.063))+drift*2.4);
+      float edge=lakeNoise(pos*.71+vec2(-time*.38,time*.32));
+      return (1.-lakeRing)*240.+cove(pos)+1.48*swell+1.26*(drift-.5)+.62*(edge-.5);
+    }
+    float curls(vec2 pos,float time){
+      float radius=length(pos);
+      float phase=radius+.16*sin(3.*pos.x+time)+.12*sin(2.*pos.y-time*.9);
+      float crest=abs(fract(phase*.72-time*.46)-.5);
+      float breaks=smoothstep(.26,.61,lakeNoise(pos*1.1+time*.23));
+      return (1.-smoothstep(.016,.093,crest))*breaks*(1.-smoothstep(1.3,4.4,radius));
+    }
+    float pierWash(vec2 pos,float time){
+      if(abs(pos.x-28.)>16.||pos.y<34.||pos.y>78.)return 0.;
+      vec2 offset=vec2(abs(pos.x-28.)-6.,pos.y-70.);
+      float nearest=clamp(floor(-offset.y/16.+.5),0.,2.);
+      offset.y+=nearest==2.?30.:nearest*16.;
+      float eddy=curls(offset,time);
+      eddy=max(eddy,curls(pos-vec2(19.96,69.15),time+.68));
+      eddy=max(eddy,curls(pos-vec2(36.12,70.57),time+1.31));
+      return eddy;
+    }
   `;
   function shaderMaterial(material,key,fragment,normal='',vertex=''){
     material.onBeforeCompile=shader=>{
@@ -43,10 +72,18 @@ export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius})
   }
   const sandFragment=`
     float q=lakeRing,grain=lakeNoise(lakeUv*2.4),dunes=lakeNoise(lakeUv*.055);
-    vec3 dry=vec3(.79,.63,.37),wet=vec3(.49,.42,.24),deep=vec3(.035,.19,.24);
+    vec3 dry=vec3(.83,.59,.326),wet=vec3(.45,.284,.139),deep=vec3(.015,.134,.196);
     vec3 sand=mix(deep,vec3(.32,.57,.43),smoothstep(.36,.94,q));
-    sand=mix(sand,wet,smoothstep(.90,1.006,q));sand=mix(sand,dry,smoothstep(1.006,1.058,q));
-    sand*=.94+.07*grain+.07*dunes;
+    float wrack=q-cove(lakeUv)/240.;
+    float fleck=lakeNoise(lakeUv*7.1);
+    sand=mix(sand,wet,smoothstep(.89,1.003,wrack));
+    sand=mix(sand,dry,smoothstep(1.007,1.029,wrack));
+    if(q>.95&&q<1.04)sand*=mix(.84,1.,smoothstep(0.,4.,-swash(lakeUv,lakeTime-.58)));
+    sand*=.79+.13*grain+.21*dunes+.072*fleck;
+    sand*=1.-.29*smoothstep(.785,.96,fleck);
+    sand+=vec3(.093,.071,.032)*smoothstep(.71,.92,grain);
+    float ripples=sin(lakeUv.x*.83+lakeUv.y*1.92+2.6*dunes+grain*.32);
+    sand*=1.+.044*ripples*smoothstep(.94,1.04,q);
     float underwater=1.0-smoothstep(.96,1.01,q);
     sand+=vec3(.06,.11,.095)*caustic(lakeUv)*underwater;
     diffuseColor.rgb*=sand;
@@ -56,7 +93,7 @@ export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius})
   const sand=meshSurface(Array.from({length:53},(_,i)=>i*1.04/52),q=>bedRadius(q)+.14,sandMat,'Planet_LakeShore');sand.receiveShadow=true;
   // Only the dry outer rim blends over the real grass texture. Keep the lakebed
   // opaque and draw this shallow overlay before water, without writing depth.
-  const edgeMat=shaderMaterial(new T.MeshLambertMaterial({...sandOptions,transparent:true,depthWrite:false,side:T.FrontSide}),'clear-lake-sand-edge-v1',sandFragment+`
+  const edgeMat=shaderMaterial(new T.MeshLambertMaterial({...sandOptions,transparent:true,depthWrite:true,alphaTest:.025,side:T.FrontSide}),'clear-lake-sand-edge-v1',sandFragment+`
     float edgeNoise=(lakeNoise(lakeUv*.12)-.5)*.012;
     diffuseColor.a=1.0-smoothstep(1.048,1.112,q+edgeNoise);
   `);
@@ -73,16 +110,19 @@ export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius})
     float lakeRim=pow(1.0-lakeFacing,3.0);
     float ripple=sin(lakeA*3.1+lakeB*.46+lakeTime*1.52);
     float crest=smoothstep(.76,.98,lakeWave+.115*ripple)*(1.0-smoothstep(.88,.98,lakeRing));
-    vec3 lakeTint=mix(vec3(.035,.49,.53),vec3(.009,.146,.361),smoothstep(.03,.86,lakeDepth));
+    vec3 lakeTint=mix(vec3(.034,.55,.51),vec3(.006,.103,.25),smoothstep(.006,.60,lakeDepth));
     lakeTint*=1.0+.083*lakeWave+.028*ripple;
     diffuseColor.rgb=mix(lakeTint,vec3(.84,.98,1.0),.24*crest+.09*lakeRim);
     float farWater=smoothstep(35.,96.,length(vViewPosition));
     float opacity=mix(.49+.38*lakeDepth+.11*lakeRim+.04*crest,1.,farWater);
-    diffuseColor.a=opacity*(1.0-smoothstep(.986,1.0,lakeRing));
+    float runUp=lakeRing>.91?swash(lakeUv,lakeTime):22.;
+    diffuseColor.a=opacity*smoothstep(-.23,2.15,runUp);
   `,`normal=normalize(normal+vec3(.052*cos(lakeA)+.025*ripple,.048*cos(lakeB),0.0));`,swell+`
     transformed+=normalize(position)*(.20*lakeWave*(1.0-smoothstep(.82,.95,lakeRing)));
   `);
-  const water=meshSurface(Array.from({length:65},(_,i)=>i/64),()=>waterRadius,waterMat,'LakeWater');water.renderOrder=3;
+  const surfRings=[.915,.93,.945,.96,.97,.98,.99,1,1.005,1.01,1.015,1.02,1.026,1.032];
+  const surfLevel=ring=>Math.max(waterRadius,bedRadius(ring)+.19);
+  const water=meshSurface([...Array.from({length:59},(_,index)=>index/64),...surfRings],surfLevel,waterMat,'LakeWater');water.renderOrder=3;
   const baseCompile=waterMat.onBeforeCompile;
   waterMat.onBeforeCompile=shader=>{
     baseCompile(shader);
@@ -98,13 +138,23 @@ export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius})
       float waveNoise=lakeNoise(lakeUv*vec2(.57,2.7)+vec2(lakeTime*.35,-lakeTime*.76));
       vec3 waterRay=reflect(normalize(surfacePoint-cameraPosition),surfaceUp);
       float fine=lakeNoise(lakeUv*vec2(1.4,4.8)+vec2(-lakeTime*.56,lakeTime*.71));
-      float shimmer=smoothstep(.79,.93,.62*waveNoise+.38*fine)*(.45+crest);
+      float streak=lakeNoise(lakeUv*vec2(.48,3.2)+vec2(.55,-.99)*lakeTime+fine*.42);
+      float shimmer=smoothstep(.72,.88,.64*streak+.36*fine)*(.65+crest);
       float skyAmount=pow(1.-abs(dot(surfaceUp,normalize(cameraPosition-surfacePoint))),4.);
       vec3 reflectedSky=mix(vec3(.14,.43,.68),vec3(.86,.94,1.),smoothstep(.49,.81,lakeNoise(lakeUv*.027+waveNoise*.043)));
-      vec3 clearWater=mix(lakeTint*vec3(.45,.82,1.16),reflectedSky,.37*skyAmount);
-      outgoingLight=mix(min(outgoingLight,vec3(1.32)),clearWater,.83)+vec3(.72,.91,1.)*shimmer;
+      vec3 clearWater=mix(lakeTint*vec3(.4,.76,1.14),reflectedSky,.22*skyAmount);
+      clearWater*=.78+.24*waveNoise+.23*streak;
+      outgoingLight=mix(min(outgoingLight,vec3(1.32)),clearWater,.88)+vec3(1.86,1.77,1.3)*shimmer;
       outgoingLight+=vec3(.062,.184,.14)*caustic(lakeUv*1.52)*(1.-lakeDepth)*(1.-farWater);
-      outgoingLight=mix(outgoingLight,vec3(.055,.267,.421)+vec3(.14,.19,.21)*skyAmount,farWater*.62);
+      outgoingLight=mix(outgoingLight,vec3(.024,.155,.299)+vec3(.12,.16,.193)*skyAmount,farWater*.49);
+      if(abs(lakeUv.x-28.)<22.&&lakeUv.y>26.&&lakeUv.y<94.){
+        vec2 dockUv=lakeUv+vec2(waveNoise-.5,streak-.5)*.66;
+        float deck=max(abs(dockUv.x-28.)-5.,abs(dockUv.y-71.)-26.);
+        float head=max(abs(dockUv.x-28.)-12.,abs(dockUv.y-40.)-4.8);
+        float shade=1.-smoothstep(-.4,3.,min(deck,head));
+        outgoingLight*=mix(1.,.35,shade);
+        outgoingLight+=vec3(.86,1.04,1.)*pierWash(lakeUv,lakeTime);
+      }
       if(trainOn>.5&&distance(surfacePoint,coaches[1])<100.){
         for(int car=0;car<3;car++){
           vec3 coachUp=normalize(coaches[car]);
@@ -145,23 +195,29 @@ export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius})
   // would force srcAlpha=0 at the end of the fragment shader, hiding both passes.
   excludeBlendedGrass(waterMat);
   const foamMat=shaderMaterial(new T.MeshBasicMaterial({transparent:true,depthWrite:false}),'clear-lake-foam',`
-    float coast=lakeNoise(lakeUv*.062);
-    float froth=lakeNoise(lakeUv*.56+vec2(lakeTime*.27,-lakeTime*.19));
-    float tide=lakeTime*1.42+coast*3.4;
-    float lip=.998+.009*sin(tide)+.004*(froth-.5);
-    float behind=lip-lakeRing;
-    float fringe=1.0-smoothstep(.001,.005,abs(behind));
-    float lace=smoothstep(.31,.70,froth)*(1.0-smoothstep(.003,.023,behind));
-    float phase=fract(tide*.159155);
-    float breaker=1.0-smoothstep(.001,.007,abs(lakeRing-(.944+.052*phase+.005*froth)));
-    breaker*=sin(phase*3.141593)*smoothstep(.19,.56,froth);
-    float white=max(breaker,max(fringe*(.61+.39*froth),lace));
-    float wash=smoothstep(-.002,.001,behind)*smoothstep(.965,.993,lakeRing);
-    diffuseColor.rgb=mix(vec3(.18,.68,.62),vec3(.97,1.0,.97),smoothstep(.0,.59,white));
-    diffuseColor.a=max(.32*wash,.88*white*smoothstep(-.004,0.0,behind));
+    float distanceIn=swash(lakeUv,lakeTime);
+    if(distanceIn<-.37)discard;
+    float swell=lakeNoise(lakeUv*.18+vec2(-lakeTime*.14,lakeTime*.23));
+    vec2 current=lakeUv*.81+vec2(swell*1.4,lakeTime*.31+.23*distanceIn);
+    float froth=lakeNoise(current+lakeNoise(current*.67+lakeTime*.33));
+    float flecks=lakeNoise(lakeUv*2.6-lakeTime*.48);
+    float margin=distanceIn+.18*(flecks-.5);
+    float fringe=smoothstep(-.32,.02,margin)*(1.-smoothstep(.11,.44+.96*froth,margin));
+    float cells=abs(froth+.16*(flecks-.5)-.48);
+    float lace=(1.-smoothstep(.036,.137,cells))*(1.-smoothstep(.68,3.5+swell*2.6,distanceIn));
+    float spray=smoothstep(.59,.81,flecks+.11*froth)*(1.-smoothstep(.32,1.88+2.5*swell,distanceIn));
+    float crestPhase=(1.-lakeRing)*240.+.65*cove(lakeUv)+lakeTime*2.14+2.42*swell+.42*froth;
+    float ridge=abs(fract(crestPhase/9.)-.5)*9.;
+    float breaker=(1.-smoothstep(.04,.58,ridge))*smoothstep(.38,.77,swell+.22*(flecks-.5));
+    breaker*=smoothstep(1.1,3.6,distanceIn)*(1.-smoothstep(8.,15.,distanceIn));
+    float white=max(max(fringe,spray),max(lace,.86*breaker))*smoothstep(-.35,0.,distanceIn);
+    white=max(white,pierWash(lakeUv,lakeTime)*smoothstep(-.25,.18,distanceIn));
+    float wash=smoothstep(-.22,.45,distanceIn)*(1.-smoothstep(.35,3.9,distanceIn));
+    diffuseColor.rgb=mix(vec3(.21,.66,.64),vec3(1.3,1.42,1.39),smoothstep(.0,.61,white));
+    diffuseColor.a=max(.36*wash,.96*white);
     if(diffuseColor.a<.005)discard;
   `);
-  const foam=meshSurface([.935,.95,.965,.98,.99,1,1.005,1.01,1.015],q=>Math.max(waterRadius,bedRadius(q)+.14)+.055,foamMat,'LakeFoam');foam.renderOrder=4;
+  const foam=meshSurface(surfRings,ring=>surfLevel(ring)+.043,foamMat,'LakeFoam');foam.renderOrder=4;
   excludeBlendedGrass(foamMat);
   let seed=893;const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const batches=new Map(),positions=[];

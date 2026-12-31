@@ -3,6 +3,14 @@ import * as T from 'three';
 // Landmarks in the untransformed GLB meshes (+Y up, +Z forward).
 // sx/sy/sz: shoulder; ex: elbow; hx/hy/hz: hip; ay/az: ankle.
 const landmarks = {
+  rabbit:{sx:.114,sy:.466,sz:-.019,ex:.232,hx:.085,hy:.249,hz:-.03,ay:.064,az:-.014,neck:.536,drop:1.28,base:.405,top:.515},
+  penguin:{sx:.193,sy:.472,sz:-.027,ex:.323,hx:.115,hy:.142,hz:-.03,ay:.042,az:-.025,neck:.581,drop:1.02,base:.329,top:.557},
+  cat:{sx:.137,sy:.536,sz:-.045,ex:.262,hx:.073,hy:.246,hz:-.031,ay:.069,az:-.023,neck:.62,drop:1.16,base:.432,top:.621,tailZ:-.14},
+  koala:{sx:.151,sy:.532,sz:-.046,ex:.295,hx:.088,hy:.245,hz:-.043,ay:.063,az:-.026,neck:.631,drop:1.22,base:.444,top:.611},
+  monkey:{sx:.119,sy:.532,sz:-.038,ex:.25,hx:.075,hy:.274,hz:-.041,ay:.069,az:-.028,neck:.62,drop:1.27,base:.442,top:.605,tailZ:-.153},
+  alpaca:{sx:.155,sy:.487,sz:-.021,ex:.258,hx:.071,hy:.208,hz:-.019,ay:.071,az:-.018,neck:.584,drop:1.13,base:.385,top:.577},
+  hippo:{sx:.184,sy:.498,sz:-.021,ex:.304,hx:.106,hy:.227,hz:-.043,ay:.061,az:-.019,neck:.577,drop:1.08,base:.397,top:.582},
+  raccoon:{sx:.144,sy:.54,sz:-.006,ex:.288,hx:.074,hy:.219,hz:-.009,ay:.063,az:0,neck:.634,drop:1.14,base:.442,top:.615,tailZ:-.15},
   beaver:{sx:.142,sy:.559,sz:-.021,ex:.286,hx:.095,hy:.27,hz:-.007,ay:.077,az:.002,neck:.625,drop:1.19},
   bear: {sx:.166, sy:.56, sz:0, ex:.272, hx:.10, hy:.265, hz:-.01, ay:.079, az:-.01, neck:.635, drop:1.23},
   fox:  {sx:.145, sy:.525, sz:-.027, ex:.251, hx:.076, hy:.26, hz:-.019, ay:.075, az:-.024, neck:.60, drop:1.28},
@@ -25,7 +33,7 @@ function weightedGeometry(base, spec) {
   for (const group of base.groups) g.addGroup(group.start, group.count, group.materialIndex);
   const p = g.attributes.position;
   const indices = new Uint8Array(p.count * 4), weights = new Float32Array(p.count * 4);
-  const {sx, ex, hy, ay, neck} = spec;
+  const {sx, sy, ex, hy, ay, neck} = spec;
   const knee = (hy + ay) / 2;
   for (let i = 0; i < p.count; i++) {
     const x = Math.abs(p.getX(i)), y = p.getY(i), z = p.getZ(i);
@@ -47,13 +55,17 @@ function weightedGeometry(base, spec) {
       weights[k]=1-lower; weights[k+1]=lower;
       continue;
     }
-    const sleeveTop = spec === landmarks.bear ? .642 : spec === landmarks.beaver ? .616 : spec === landmarks.frog ? .609 : .594;
-    if (y >= neck - .013 && (x < sx-.015 || y > sleeveTop)) {
+    const sleeveTop = spec.top ?? (spec === landmarks.bear ? .642 : spec === landmarks.beaver ? .616 : spec === landmarks.frog ? .609 : .594);
+    if(spec.tailZ && z<spec.tailZ && y<.46){
+      indices[k]=0;weights[k]=1;
+    } else if (y >= neck - .013 && (x < sx-.015 || (y > sleeveTop && (!spec.base || x<ex || y>sy+.137)))) {
       const head = smoothstep(y, neck - .013, neck + .018);
       indices[k] = 1; indices[k+1] = 2;
       weights[k] = 1-head; weights[k+1] = head;
-    } else if (y > .405) {
-      const arm = smoothstep(x, sx-.032, sx+.055) * smoothstep(y, .416, .465);
+    } else if (y > .405 || (spec.base && x>sx && y>sy-.155)) {
+      const armBase=spec.base??.416;
+      const boundary=spec.base?Math.min(armBase,sy-.075)-.07*smoothstep(x,sx,ex):armBase;
+      const arm = smoothstep(x, sx-.032, sx+.055) * smoothstep(y,boundary,boundary+.042);
       const lower = smoothstep(x, ex-.048, ex+.044);
       indices[k] = 1; indices[k+1] = side; indices[k+2] = side+1;
       weights[k] = 1-arm; weights[k+1] = arm*(1-lower); weights[k+2] = arm*lower;

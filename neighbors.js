@@ -1,7 +1,11 @@
 import * as T from 'three';
-import {rigNeighbor} from './neighbor-rig.js?v=beaver-wrist1';
+import {rigNeighbor} from './neighbor-rig.js?v=shore1';
 
-const cast=[['bear','泰迪熊'],['fox','小狐狸'],['frog','小青蛙'],['beaver','小河狸']];
+const cast=[
+  ['bear','泰迪熊'],['fox','小狐狸'],['frog','小青蛙'],['beaver','小河狸'],
+  ['rabbit','小兔子'],['penguin','小企鹅'],['cat','小白猫'],['koala','考拉'],
+  ['monkey','小猴子'],['alpaca','羊驼'],['hippo','紫色河马'],['raccoon','小浣熊']
+];
 export function neighborhood(scene,loader,S,height,mobile,lightMaterials){
   const homes=new Map(),people=[],sources=new Map(),pool=cast.map(()=>[]);
   const delta=new T.Vector3(),inv=new T.Quaternion();
@@ -23,14 +27,41 @@ export function neighborhood(scene,loader,S,height,mobile,lightMaterials){
       const asset=id==='fox'?'fox-tail-v2':id;
       await loader.loadAsync(`./assets/neighbors/${asset}.glb`).then(g=>sources.set(id,g.scene)).catch(e=>console.warn(id,e));
     }));
+    const kinds=cast.map((entry,index)=>index).filter(index=>sources.has(cast[index][0]));
+    if(kinds.length<2)throw new Error('居民模型加载不足，请刷新重试');
+    const totals=cast.map(()=>0);
     function add(spot,route){
-      const i=people.length,kind=i%cast.length;
+      const i=people.length;
+      const midpoint=route?route[route.length>>1].position:spot.position;
+      const reach=route?route.length:0;
+      const distances=cast.map(()=>Infinity);
+      for(const other of people){
+        const clearance=midpoint.distanceTo(other.midpoint)-reach-other.reach;
+        distances[other.kind]=Math.min(distances[other.kind],clearance);
+      }
+      let kind=kinds[0],best=-Infinity;
+      for(const candidate of kinds){
+        const score=Math.min(220,distances[candidate])-totals[candidate]*3+((candidate*17+i*7)%13)*.1;
+        if(score>best){kind=candidate;best=score;}
+      }
+      totals[kind]++;
       const p={...spot,kind,id:cast[kind][0],route,phase:(i*.61803398875%1)*18,wave:-10,near:false,yaw:0};
+      p.midpoint=midpoint;p.reach=reach;
       people.push(p);return p;
     }
-    for(const site of sites){const spot=spotFor(site);if(spot)homes.set(site.id,add(spot,null));}
-    for(const route of routes)add(route[0],route);
-    return {homes:homes.size,walkers:routes.length};
+    for(const site of sites){
+      const spot=spotFor(site);
+      if(!spot||people.some(person=>person.position.distanceToSquared(spot.position)<38**2))continue;
+      homes.set(site.id,add(spot,null));
+    }
+    const walkers=[];
+    for(const route of routes){
+      const midpoint=route[route.length>>1].position;
+      if(walkers.some(person=>person.midpoint.distanceToSquared(midpoint)<76**2))continue;
+      if(route.some(point=>people.some(person=>!person.route&&person.position.distanceToSquared(point.position)<6.5**2)))continue;
+      walkers.push(add(route[0],route));
+    }
+    return {homes:homes.size,walkers:walkers.length,originalRoutes:routes.length,totals};
   }
   function acquire(p){
     let view=pool[p.kind].pop();

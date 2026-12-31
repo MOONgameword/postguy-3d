@@ -33,7 +33,7 @@ export function collectDeliverySites(city,{center=new T.Vector3(),project,accept
 }
 
 export function createDeliveryPicker(sites,{distance,random=Math.random,scale=3}={}) {
-  const recent=[];
+  const recent=[],recentKinds=[];
   let lastBand=-1;
   return {
     next(origin,excludeKind,forward=null){
@@ -43,8 +43,10 @@ export function createDeliveryPicker(sites,{distance,random=Math.random,scale=3}
       const ahead=forward?choices.filter(site=>site.position.clone().sub(origin).normalize().dot(forward)>.68):[];
       const poolSites=ahead.length?ahead:choices;
       const fresh=poolSites.filter(site=>!recent.includes(site.id));
+      const preferred=fresh.length?fresh:poolSites;
+      const variedKinds=preferred.filter(site=>!recentKinds.includes(site.kind));
       const buckets=[[],[],[]];
-      for(const site of fresh.length?fresh:poolSites) {
+      for(const site of variedKinds.length?variedKinds:preferred) {
         buckets[Math.min(2,Math.floor((site.distance/scale-120)/80))].push(site);
       }
       const bands=[0,1,2].filter(index=>buckets[index].length);
@@ -55,6 +57,8 @@ export function createDeliveryPicker(sites,{distance,random=Math.random,scale=3}
       const bucket=buckets[lastBand];
       const chosen=bucket[Math.floor(random()*bucket.length)];
       recent.push(chosen.id);
+      recentKinds.push(chosen.kind);
+      if(recentKinds.length>5)recentKinds.shift();
       if(recent.length>12)recent.shift();
       return chosen;
     }

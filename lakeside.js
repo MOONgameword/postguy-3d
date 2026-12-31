@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
-import {installClearLake} from './lake-water.js?v=station7';
+import {installClearLake} from './lake-water.js?v=shore2';
+import {dressPier} from './pier-detail.js?v=shore2';
 import {excludeFromOutline} from './outline-mask.js?v=20261027-v2';
 
 // The wooded basin behind Bld_0333, identified against the user's marked view.
@@ -38,6 +39,115 @@ export function beachRadius(p){
   return q>1.016&&q<1.074?bedRadius(q)+.14:0;
 }
 
+function cedarMap(){
+  if(typeof document==='undefined')return null;
+  const canvas=document.createElement('canvas');
+  canvas.width=1024;canvas.height=1024;
+  const brush=canvas.getContext('2d');
+  let seed=1521;
+  const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const tones=['#c58756','#daa16f','#b87e54','#d89964'];
+  for(let row=0;row<4;row++){
+    brush.save();
+    brush.translate(0,row*256);
+    brush.beginPath();brush.rect(0,0,1024,256);brush.clip();
+    brush.fillStyle=tones[row];brush.fillRect(0,0,1024,256);
+    const knot=220+random()*580,heart=70+random()*116;
+    for(let line=0;line<180;line++){
+      const base=random()*256,phase=random()*6.28;
+      const start=random()*1300-380,end=start+random()*760+90;
+      brush.beginPath();
+      for(let col=start;col<=end;col+=7){
+        const warp=Math.exp(-(((col-knot)/81)**2+((base-heart)/46)**2));
+        const depth=base+Math.sin(col*.017+phase)*2.4+Math.sin(col*.033+phase)*.96+(base>heart?1:-1)*warp*19;
+        brush.lineTo(col,depth);
+      }
+      brush.strokeStyle=random()<.51?'#622c19':'#ffe5aa';
+      brush.globalAlpha=.04+random()*.19;
+      brush.lineWidth=.6+random()**4*5;
+      brush.stroke();
+    }
+    for(let ring=0;ring<4;ring++){
+      brush.strokeStyle='#643021';brush.globalAlpha=.36-ring*.065;brush.lineWidth=2.5;
+      brush.beginPath();brush.ellipse(knot,heart,9+ring*12,3+ring*4,-.03,0,Math.PI*2);brush.stroke();
+    }
+    brush.globalAlpha=.46;brush.fillStyle='#673821';brush.fillRect(0,245,1024,11);
+    brush.fillStyle='#ffe0ac';brush.fillRect(0,5,1024,5);
+    brush.restore();
+  }
+  const texture=new T.CanvasTexture(canvas);
+  texture.colorSpace=T.SRGBColorSpace;
+  texture.anisotropy=4;
+  return texture;
+}
+
+function buildPier(root,frame){
+  const boards=[],structure=[],metal=[];
+  const axis=new T.Vector3(0,1,0);
+  function plank(x,z,length,across){
+    const slot=boards.length;
+    const matrix=frame(x,z,602.095+.018*Math.sin(slot*7));
+    if(across)matrix.multiply(new T.Matrix4().makeRotationY(Math.PI/2));
+    const board=new T.BoxGeometry(length,.85,2.245);
+    const uv=board.attributes.uv;
+    for(let index=0;index<uv.count;index++){
+      uv.setXY(index,slot%2?1-uv.getX(index):uv.getX(index),((slot*7+Math.floor(slot/4))%4+.015+uv.getY(index)*.97)/4);
+    }
+    boards.push(board.applyMatrix4(matrix).toNonIndexed());
+    for(const side of [-1,1])for(const offset of [-.58,.58]){
+      const stud=new T.CylinderGeometry(.088,.115,.075,8);
+      metal.push(stud.translate(side*(length/2-.58),.432,offset).applyMatrix4(matrix).toNonIndexed());
+    }
+  }
+  function timber(x,z,level,width,height,depth){
+    structure.push(new T.BoxGeometry(width,height,depth).applyMatrix4(frame(x,z,level)).toNonIndexed());
+  }
+  for(let index=0;index<23;index++)plank(28,46+index*2.4,10,false);
+  for(let index=0;index<10;index++)plank(17.2+index*2.4,40,9.6,true);
+  function backing(x,z,width,length){
+    const base=new T.BoxGeometry(width,.19,length);
+    const uv=base.attributes.uv;
+    for(let index=0;index<uv.count;index++)uv.setXY(index,.5,.245);
+    boards.push(base.applyMatrix4(frame(x,z,601.91)).toNonIndexed());
+  }
+  for(let index=0;index<5;index++)backing(28,50+index*11,9.63,11.35);
+  backing(28,40,23.62,9.47);
+  for(const x of [24.1,31.9])for(let index=0;index<5;index++)timber(x,50+index*11,601.22,.82,1.02,11.3);
+  for(const z of [37,43])timber(28,z,601.25,24,1.07,1);
+  for(const z of [40,54,70,86,98]){
+    timber(28,z,600.48,13.4,.83,1.02);
+    for(const x of [22,34]){
+      timber(x,z,598.5,1.28,11.6,1.28);
+      const cap=new T.BoxGeometry(1.77,.65,1.77);
+      const uv=cap.attributes.uv;
+      for(let index=0;index<uv.count;index++)uv.setY(index,.26+uv.getY(index)*.23);
+      boards.push(cap.applyMatrix4(frame(x,z,604.55)).toNonIndexed());
+      metal.push(new T.CylinderGeometry(.15,.15,.17,10).rotateX(Math.PI/2).translate(0,0,.64)
+        .applyMatrix4(frame(x,z,601.05)).toNonIndexed());
+    }
+  }
+  for(const x of [22,34])for(const start of [40,54,70,86]){
+    const end=start===40?54:start===86?98:start+16;
+    const from=lakePoint(x,start,599.52),to=lakePoint(x,end,601.5);
+    const span=to.clone().sub(from);
+    const middle=from.clone().lerp(to,.5);
+    const brace=new T.BoxGeometry(.59,span.length(),.55);
+    brace.applyQuaternion(new T.Quaternion().setFromUnitVectors(axis,span.normalize()));
+    structure.push(brace.translate(...middle.toArray()).toNonIndexed());
+  }
+  function install(parts,material,name){
+    const mesh=new T.Mesh(mergeGeometries(parts),material);
+    for(const part of parts)part.dispose();
+    mesh.name=name;
+    mesh.receiveShadow=mesh.castShadow=true;
+    root.add(mesh);
+  }
+  const map=cedarMap();
+  install(boards,new T.MeshStandardMaterial({name:'Lake_Wood',map,roughness:.82}),'Planet_LakeDock');
+  install(structure,new T.MeshStandardMaterial({color:0x785039,map,roughness:.87}),'DockTimber');
+  install(metal,new T.MeshStandardMaterial({color:0x785538,metalness:.58,roughness:.52}),'DockNails');
+}
+
 export function createLakeside(city, { includeReeds = false } = {}){
   city.updateMatrixWorld(true);
   const planet=city.getObjectByName('Planet');
@@ -67,31 +177,22 @@ export function createLakeside(city, { includeReeds = false } = {}){
   for(const o of reposition){const p=o.getWorldPosition(new T.Vector3()),up=p.clone().normalize();ray.set(up.clone().multiplyScalar(850),up.clone().negate());const hit=ray.intersectObject(planet,false)[0];if(!hit)continue;let min=Infinity;const attr=o.geometry.attributes.position;for(let i=0;i<attr.count;i++)min=Math.min(min,point.fromBufferAttribute(attr,i).applyMatrix4(o.matrixWorld).length());p.addScaledVector(up,hit.point.length()-min+.15);o.position.copy(o.parent.worldToLocal(p));}
 
   const root=new T.Group();root.name='Lakeside';city.add(root);
-  const materials={sand:new T.MeshLambertMaterial({color:0xc7bb92,side:T.DoubleSide}),wood:new T.MeshLambertMaterial({color:0x947050}),lightWood:new T.MeshLambertMaterial({color:0xb19166}),darkWood:new T.MeshLambertMaterial({color:0x665d48}),reed:new T.MeshLambertMaterial({color:0x758654,side:T.DoubleSide}),reedLight:new T.MeshLambertMaterial({color:0xa4aa6e,side:T.DoubleSide}),cattail:new T.MeshLambertMaterial({color:0x70533d}),stone:new T.MeshLambertMaterial({color:0x999f8c}),cream:new T.MeshLambertMaterial({color:0xf0e2b9,side:T.DoubleSide}),red:new T.MeshLambertMaterial({color:0xb66548}),green:new T.MeshLambertMaterial({color:0x4b7872})};
+  const materials={reed:new T.MeshLambertMaterial({color:0x758654,side:T.DoubleSide}),reedLight:new T.MeshLambertMaterial({color:0xa4aa6e,side:T.DoubleSide}),cattail:new T.MeshLambertMaterial({color:0x70533d})};
   [materials.reed,materials.reedLight,materials.cattail].forEach(excludeFromOutline);
   const batches=new Map();
   function batch(geo,mat,matrix){if(matrix)geo.applyMatrix4(matrix);if(!batches.has(mat))batches.set(mat,[]);batches.get(mat).push(geo.index?geo.toNonIndexed():geo);}
   function frame(x,z,radius=WATER){const p=lakePoint(x,z,radius),up=p.clone().normalize(),east=X.clone().addScaledVector(up,-X.dot(up)).normalize(),south=new T.Vector3().crossVectors(east,up);return new T.Matrix4().makeBasis(east,up,south).setPosition(p);}
-  function box(x,z,r,w,h,d,mat){batch(new T.BoxGeometry(w,h,d),mat,frame(x,z,r));}
   const clearLake=installClearLake(root,{point:lakePoint,polar,bedRadius,frame,waterRadius:WATER});
   let seed=491;const random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
   // Dock follows the planet curvature; a separate deck is included in ground baking.
-  const deck=[];for(let i=0;i<=25;i++){const z=39+i*2.4;const g=new T.BoxGeometry(10,.85,2.17);g.applyMatrix4(frame(28,z,602.1));deck.push(g.toNonIndexed());const support=new T.BoxGeometry(9.6,.35,2.45);support.applyMatrix4(frame(28,z,601.7));deck.push(support.toNonIndexed());}
-  for(let x=17;x<=39;x+=2.4){const g=new T.BoxGeometry(2.17,.85,9);g.applyMatrix4(frame(x,40,602.1));deck.push(g.toNonIndexed());const support=new T.BoxGeometry(2.45,.35,8.6);support.applyMatrix4(frame(x,40,601.7));deck.push(support.toNonIndexed());}
-  const deckMat=materials.wood.clone();deckMat.name='Lake_Wood';const dock=new T.Mesh(mergeGeometries(deck),deckMat);dock.name='Planet_LakeDock';dock.receiveShadow=true;root.add(dock);
-  for(const z of[40,54,70,86,98])for(const x of[22,34]){box(x,z,599,1.25,10,1.25,materials.darkWood);box(x,z,604.3,1.65,.6,1.65,materials.lightWood);}
+  buildPier(root,frame);
+  const updateRushes=dressPier(root,frame,metric,bedRadius,WATER);
   // Short landward boardwalk and reeds grouped in irregular bank-side clusters.
   if(includeReeds) for(let i=0;i<32;i++){const a=random()*Math.PI*2;if(Math.abs(a-Math.PI/2)<.3)continue;const s=1.015+random()*.065,[x,z]=polar(a,s);for(let j=0;j<6;j++){const xx=x+(random()-.5)*5,zz=z+(random()-.5)*5,q=metric(xx,zz),h=2.6+random()*4;const base=bedRadius(q,602);batch(new T.CylinderGeometry(.10,.18,h,4),materials.reed,frame(xx,zz,base+h/2));const leaf=new T.BufferGeometry();leaf.setAttribute('position',new T.Float32BufferAttribute([0,0,0,1.8,h*.65,.4,.3,h*.9,0,0,0,0,-1.3,h*.55,-.5,0,h*.8,0],3));leaf.computeVertexNormals();batch(leaf,materials.reedLight,frame(xx,zz,base));if(j%3===0)batch(new T.CylinderGeometry(.3,.32,1.4,6),materials.cattail,frame(xx,zz,base+h+.35));}}
-  // Shore stones removed (no rocks in the scene); still draw their 5 random
-  // numbers each so the seeded layout of everything after stays identical.
-  for(let i=0;i<20*5;i++)random();
   for(const[mat,geos]of batches){const mesh=new T.Mesh(mergeGeometries(geos),mat);mesh.name=[materials.reed,materials.reedLight,materials.cattail].includes(mat)?'LakeReeds':'LakeDetail';mesh.receiveShadow=true;root.add(mesh);}
 
   root.userData.railReflection=clearLake.reflections;
-  const boats=[];
-  function boat(x,z,heading,sail,color){const group=new T.Group();group.name='LakeBoat';root.add(group);const hullPoints=[[-2.5,-5],[2.5,-5],[3,2],[0,7],[-3,2]],shape=new T.Shape();shape.moveTo(...hullPoints[0]);for(const p of hullPoints.slice(1))shape.lineTo(...p);shape.closePath();const geo=new T.ExtrudeGeometry(shape,{depth:1.7,bevelEnabled:true,bevelSize:.65,bevelThickness:.6,bevelSegments:1,steps:1});geo.rotateX(-Math.PI/2);const hull=new T.Mesh(geo,materials[color]);hull.position.y=-.8;group.add(hull);const inside=new T.Mesh(new T.BoxGeometry(4.1,.3,7.5),materials.darkWood);inside.position.set(0,1.1,0);group.add(inside);for(const z of[-2.8,1.5]){const seat=new T.Mesh(new T.BoxGeometry(4.7,.55,1),materials.lightWood);seat.position.set(0,1.6,z);group.add(seat);}if(sail){const mast=new T.Mesh(new T.CylinderGeometry(.2,.28,15,7),materials.darkWood);mast.position.set(0,8,0);group.add(mast);const sg=new T.BufferGeometry();sg.setAttribute('position',new T.Float32BufferAttribute([.25,3.5,0,.25,15.5,0,6.5,4.2,2,-.25,4,0,-.25,13.5,0,-4.8,4,1.4],3));sg.computeVertexNormals();group.add(new T.Mesh(sg,materials.cream));}else{for(const side of[-1,1]){const oar=new T.Mesh(new T.BoxGeometry(.25,.25,10),materials.lightWood);oar.position.set(side*3,1.8,0);oar.rotation.y=side*.6;group.add(oar);}}
-    const matrix=frame(x,z,WATER+.5),base=new T.Quaternion().setFromRotationMatrix(matrix);group.position.setFromMatrixPosition(matrix);group.quaternion.copy(base).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),heading));boats.push({group,base:group.quaternion.clone(),p:group.position.clone(),up:group.position.clone().normalize(),phase:boats.length*2});}
-  boat(44,40,.15,false,'red');boat(-75,-145,.3,true,'green');boat(85,-235,-.3,true,'wood');
   city.updateMatrixWorld(true);
-  return {root,stats:{terrainVerticesChanged:changed,vegetationRemoved:remove.length,vegetationAdjusted:reposition.length,boats:boats.length,...clearLake.stats,areaRatio:5},update(t){clearLake.update(t);for(const b of boats){b.group.position.copy(b.p).addScaledVector(b.up,.18*Math.sin(t*1.1+b.phase));b.group.quaternion.copy(b.base).multiply(new T.Quaternion().setFromEuler(new T.Euler(.015*Math.sin(t+b.phase),0,.025*Math.sin(t*.8+b.phase))));}},waterContains:isLakeWater};
+  return {root,stats:{terrainVerticesChanged:changed,vegetationRemoved:remove.length,vegetationAdjusted:reposition.length,boats:0,...clearLake.stats,areaRatio:5},
+    update(time){clearLake.update(time);updateRushes(time);},waterContains:isLakeWater};
 }
