@@ -372,6 +372,19 @@ button:focus-visible,[role=button]:focus-visible { outline:2px solid #557b68; ou
 .hud .toast, #approach { position:absolute; left:50%; top:28%; color:#fff9df; font-size:14px;
   background:#263d3dee; border:1px solid #fff6d9; padding:9px 15px; border-radius:22px; pointer-events:none; }
 #approach { transform:translateX(-50%); top:72%; white-space:nowrap; }
+#trainAction { position:absolute; z-index:3; bottom:max(87px,calc(75px + env(safe-area-inset-bottom)));
+  left:50%; transform:translateX(-50%); padding:12px 21px; min-height:45px; white-space:nowrap;
+  border:2px solid #fff1d1; border-radius:24px; color:#fff2d4; background:#a4412d; font-size:15px;
+  font-weight:700; letter-spacing:.04em; box-shadow:0 3px 0 #643927aa,0 6px 16px #3924193b; }
+#trainAction:disabled { background:#245957; cursor:default; opacity:.95; }
+#trainAction[hidden], #btnRide[hidden], .train-trip .taskbar, .train-trip #approach { display:none; }
+.quiet #trainAction { pointer-events:none; }
+#trainView { position:absolute; left:max(14px,env(safe-area-inset-left)); bottom:90px; border:2px solid #fce9c5;
+  padding:10px 14px; color:#fff6d7; font-size:14px; background:#214b54ee; border-radius:24px; font-weight:700; }
+#trainView[hidden] { display:none; }
+@media(max-width:540px) { #trainView { bottom:150px; } }
+@media(max-height:510px) { #trainView { bottom:62px; } }
+@media(max-height:525px) { #trainAction { bottom:61px; min-height:40px; padding:8px 16px; font-size:14px; } }
 .confetti { position:absolute; left:50%; top:52%; width:8px; height:13px; border-radius:3px; opacity:0; }
 .hud .mask { z-index:6; }
 .hud .panel { width:min(92%,385px); border:2px solid #644733; background:#fff3dc;

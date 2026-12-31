@@ -7,7 +7,7 @@ import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=light1';
 import { daylight } from './daylight.js?v=rail5';
-import { createLakeRail } from './lake-rail.js?v=rail5';
+import { createLakeRail } from './lake-rail.js?v=station7';
 import { installBlocks,blockPoint,plantCourts } from './districts.js?v=rail4';
 import { neighborhood, sidewalkRoutes } from './neighbors.js?v=light1';
 import { installSunnyStreets } from './sunny-streets.js?v=town3';
@@ -16,7 +16,7 @@ import { decodeRoadGeometry, installRoadGeometry, installJunctionFurniture } fro
 import { createToonVehicleFleet } from './toon-vehicles.js?v=20261026-distance-v1';
 import { createTrafficLanes } from './traffic-lanes.js?v=20261013-01';
 import { installBuildingRoadLayout } from './building-road-layout.js?v=20261014-frontage';
-import { createLakeside, isLakeWater, lakePoint, lakePolar, beachRadius, LAKE_WATER } from './lakeside.js?v=rail5';
+import { createLakeside, isLakeWater, lakePoint, lakePolar, beachRadius, LAKE_WATER } from './lakeside.js?v=station7';
 import { reduceSceneDensity } from './scene-density.js?v=20261014-clean-sidewalk';
 import { raiseGrassLevel } from './grass-level.js?v=20261021-norock';
 import { createCollisionWorld, sweepSphere, decodeFootprints } from './collision-world.js?v=town3';
@@ -1521,11 +1521,146 @@ function mount() {
   toast('上车 · 摇杆前推加速，后拉减速或倒车');
 }
 
-function toggleRide() { state.onBike ? dismount() : mount(); }
+function toggleRide() { if(!riding())state.onBike ? dismount() : mount(); }
+
+const trip={phase:'ashore',elapsed:0,returnByBike:false,yaw:0,wide:false,blend:0,origin:new THREE.Vector3(),rotation:new THREE.Quaternion()};
+const seatPosition=new THREE.Vector3(),passengerDirection=new THREE.Vector3(),stationMiddle=lakePoint(28,61,602);
+const stationSign=$('trainAction');
+const riding=()=>trip.phase!=='ashore';
+function atStation(){
+  if(!lakeRail||loading||scenicView||riding()||(!state.onBike&&(foot.air||foot.swimming)))return false;
+  const playerPoint=focusPos();
+  const distance=playerPoint.distanceTo(lakeRail.stop.dock);
+  return distance<11||playerPoint.distanceTo(railLookout)<10||playerPoint.distanceTo(stationMiddle)<15;
+}
+function stationAction(){
+  if(!lakeRail||loading||scenicView||$('mask').classList.contains('on'))return;
+  const stop=lakeRail.stop;
+  if(riding()){
+    if(trip.phase!=='riding')return;
+    if(stop.phase==='running'&&lakeRail.length-stop.distance>46){
+      lakeRail.wait();
+      toast('即将返回湖畔站');
+    }
+    return;
+  }
+  if(!atStation()||stationSign.disabled)return;
+  if(stop.phase!=='open'){
+    lakeRail.wait();
+    toast('请在码头候车');
+    return;
+  }
+  resetMovement();
+  trip.returnByBike=state.onBike;
+  trip.origin.copy(focusPos());
+  trip.rotation.copy(focusFrame());
+  if(state.onBike){
+    state.speed=0;
+    state.onBike=false;
+    walkerRig.add(boy.pivot);
+    boy.pivot.position.setScalar(0);
+  }
+  walker.visible=true;
+  walkerRig.scale.setScalar(1);
+  foot.h=foot.vy=foot.speed=0;
+  foot.swimming=foot.air=false;
+  footShadow.visible=false;
+  trip.phase='boarding';
+  trip.elapsed=trip.yaw=0;
+  trip.blend=0;
+  trip.wide=false;
+  $('trainView').textContent='列车全景';
+  playAnim('run',{fade:.12,speed:1.25});
+  $('btnRide').hidden=true;
+  document.body.classList.add('train-trip');
+}
+function leaveTrain(){
+  trip.phase='leaving';
+  trip.elapsed=0;
+  boy.pivot.position.setScalar(0);
+  playAnim('run',{fade:.12,speed:1.2});
+}
+function updatePassenger(dt){
+  if(!riding())return;
+  const stop=lakeRail.stop;
+  trip.elapsed+=dt;
+  const leaving=trip.phase==='leaving';
+  if(trip.phase==='riding'&&stop.phase==='open'&&stop.timer>3){
+    leaveTrain();
+    return;
+  }
+  const duration=trip.origin.distanceTo(stop.dock)/17+1.18;
+  const progress=trip.phase==='riding'?1:clamp(trip.elapsed/duration,0,1);
+  const fraction=leaving?1-progress:progress;
+  const doorFraction=1.05/duration;
+  const approach=clamp(fraction/(1-doorFraction),0,1);
+  const inside=clamp(1-(1-fraction)/doorFraction,0,1);
+  seatPosition.set(.99,.01,4.64).applyQuaternion(stop.frame).add(stop.position);
+  if(trip.phase==='riding'){
+    walker.position.copy(seatPosition);
+    passengerDirection.set(-1,0,0).applyQuaternion(stop.frame);
+  }else{
+    walker.position.lerpVectors(trip.origin,stop.dock,approach);
+    const passage=Math.min(1,inside*1.65);
+    walker.position.lerp(stop.position,passage);
+    walker.position.lerp(seatPosition,clamp((inside-.606)/.394,0,1));
+    passengerDirection.set(inside>.606?0:1,0,inside>.606?1:0).applyQuaternion(stop.frame);
+    if(leaving)passengerDirection.negate();
+  }
+  foot.q.copy(frameFromDir(walker.position.clone().sub(PLANET.C).normalize(),passengerDirection));
+  walker.quaternion.copy(foot.q);
+  if(progress<1||trip.phase==='riding')return;
+  if(!leaving){
+    trip.phase='riding';
+    boy.pivot.position.copy(boy.seat);
+    boy.pivot.position.y-=.42;
+    playAnim('sit',{fade:.18});
+    lakeRail.depart();
+    return;
+  }
+  trip.phase='ashore';
+  stop.timer=10;
+  document.body.classList.remove('train-trip');
+  $('btnRide').hidden=false;
+  foot.q.copy(trip.rotation);
+  foot.gr=undefined;
+  foot.camOff=0;
+  footShadow.visible=true;
+  syncBody(walker,foot.q,0,foot,1);
+  resetMovement();
+  playAnim('idle',{fade:.14});
+  if(trip.returnByBike)mount();
+  toast('已回到湖畔站');
+}
+function updateStationPrompt(){
+  const stop=lakeRail?.stop;
+  $('trainView').hidden=trip.phase!=='riding'||scenicView;
+  const visible=stop&&!scenicView&&(atStation()||riding());
+  stationSign.hidden=!visible;
+  if(!visible)return;
+  const moving=stop.phase==='running';
+  const open=stop.phase==='open';
+  const waiting=moving&&lakeRail.length-stop.distance>46;
+  let title=waiting?'候车 · 快进到站':moving?'列车进站中':stop.phase==='opening'?'正在开门':'车门关闭中';
+  if(open)title='上车环湖 · '+Math.ceil(stop.timer)+' 秒';
+  if(trip.phase==='boarding')title='正在上车';
+  else if(trip.phase==='leaving')title='正在下车';
+  else if(trip.phase==='riding'&&waiting)title='提前回站';
+  else if(trip.phase==='riding'&&open)title='即将发车';
+  stationSign.disabled=riding()?trip.phase!=='riding'||!waiting:!open&&!waiting;
+  const label=(!stationSign.disabled&&!IS_MOBILE?'E · ':'')+title;
+  if(stationSign.textContent!==label)stationSign.textContent=label;
+}
+stationSign.onclick=stationAction;
+$('trainView').onclick=()=>{
+  trip.wide=!trip.wide;
+  $('trainView').textContent=trip.wide?'车窗近景':'列车全景';
+};
+
 
 function focusFrame() { return state.onBike ? state.q : foot.q; }
 function focusPos() { return state.onBike ? player.position : walker.position; }
-function focusSpeed() { return state.onBike ? state.speed : foot.speed; }
+function focusSpeed() { return riding()?lakeRail.stop.speed:state.onBike ? state.speed : foot.speed; }
 
 /* ---------- HUD ---------- */
 let toastTimer = 0;
@@ -1597,7 +1732,7 @@ function nextTask(previewSite) {
 }
 
 function canTalk() {
-  return !loading && !scenicView && state.target && arcDist(focusPos(),state.target)<CFG.reachRadius &&
+  return !riding() && !loading && !scenicView && state.target && arcDist(focusPos(),state.target)<CFG.reachRadius &&
     (state.onBike ? Math.abs(state.speed)<2*S : !foot.air && !foot.swimming);
 }
 function talk() {
@@ -1662,7 +1797,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) cloc
 
 const stick = $('stick'), knob = $('knob');
 const joystick = installFloatingStick({stage:$('stage'),canvas,stick,knob,
-  enabled:() => !loading && !scenicView && !$('mask').classList.contains('on') && !document.body.classList.contains('quiet')});
+  enabled:() => !riding() && !loading && !scenicView && !$('mask').classList.contains('on') && !document.body.classList.contains('quiet')});
 const stickVec = joystick.vector;
 
 let gasOn = false, brakeOn = false, jumpBuffer = 0, landingTime = 0;
@@ -1671,13 +1806,14 @@ let cameraPitch = 0;
 const cameraDrag=installCameraDrag({stage:$('stage'),canvas,
   enabled:() => !loading && !scenicView && !$('mask').classList.contains('on'),
   rotate:(yaw,pitch) => {
+    if(riding()){trip.yaw+=yaw;return;}
     const actor=state.onBike?state:foot;
     actor.camOff=THREE.MathUtils.euclideanModulo(actor.camOff+yaw+Math.PI,Math.PI*2)-Math.PI;
     cameraPitch=clamp(cameraPitch+pitch,-.22,.65);
   }});
 installTapJump({stage:$('stage'),
   acceptsTarget:target => target === canvas || target === $('stage') || stick.contains(target),
-  enabled:() => !state.onBike && !foot.swimming && !loading && !scenicView && !$('mask').classList.contains('on'),
+  enabled:() => !riding() && !state.onBike && !foot.swimming && !loading && !scenicView && !$('mask').classList.contains('on'),
   jump:queueJump});
 function resetMovement() {
   for (const key of Object.keys(keys)) delete keys[key];
@@ -1691,7 +1827,8 @@ document.addEventListener('visibilitychange',() => { if (document.hidden) resetM
 if ($('btnRide')) $('btnRide').addEventListener('click', toggleRide);
 addEventListener('keydown', e => {
   if (e.repeat || loading || scenicView || $('mask').classList.contains('on')) return;
-  if (e.code === 'KeyE') talk();
+  if(e.code==='KeyE'){if(!stationSign.hidden)stationAction();else talk();}
+  if(riding())return;
   if (e.code === 'KeyF' && !scenicView) toggleRide();
   if (e.code === 'Space' && keys.Space && !state.onBike && !foot.swimming && !scenicView) queueJump();
 });
@@ -2125,6 +2262,24 @@ function cameraDistance(want) {
 }
 
 function updateCamera(dt) {
+  if(riding()&&!scenicView){
+    const station=lakeRail.stop;
+    const seated=trip.phase==='riding';
+    const full=trip.wide&&seated?1:0;
+    trip.blend=reducedMotion.matches?full:THREE.MathUtils.damp(trip.blend,full,4.2,dt);
+    const angle=trip.yaw+trip.blend*(camera.aspect<.8?1.22:.66);
+    const radius=seated?THREE.MathUtils.lerp(camera.aspect<.8?22:26,Math.min(128,121/Math.min(camera.aspect,1.64)),trip.blend):20;
+    _cUp.set(0,1,0).applyQuaternion(station.frame);
+    camera.up.copy(_cUp);
+    _cDir.set(-Math.cos(angle),0,-Math.sin(angle)).applyQuaternion(station.frame);
+    if(!seated)_cDir.set(-.68,0,.73).applyQuaternion(station.frame);
+    const aim=lookGoal.copy(walker.position).addScaledVector(_cUp,2.95);
+    aim.addScaledVector(fFwd(station.frame),-16*trip.blend);
+    camera.position.copy(aim).addScaledVector(_cDir,radius).addScaledVector(_cUp,seated?1.28+23*trip.blend:6.3);
+    camera.lookAt(aim);
+    if(camera.fov!==48){camera.fov=48;camera.updateProjectionMatrix();}
+    return;
+  }
   const q = focusFrame();
   const p = focusPos();
 
@@ -2294,12 +2449,15 @@ function loop() {
   if(bench)measureFrame(time,raw);
   adjustResolution(raw);
   const paused = $('mask').classList.contains('on') || scenicView;
+  lakeRail?.update(paused?0:dt,focusPos(),scenicView,riding(),trip.phase==='boarding'||trip.phase==='leaving');
   if (!loading && !paused) {
-    if (state.onBike) updatePlayer(dt);
+    if(riding())updatePassenger(dt);
+    else if (state.onBike) updatePlayer(dt);
     else updateFoot(dt);
   }
+  updateStationPrompt();
   if (boy.mixer && !paused) boy.mixer.update(dt);
-  if (!paused) updateTraffic(dt);
+  if (!paused && !riding()) updateTraffic(dt);
   updateCamera(dt);
   updatePlanetClipping(camera, PLANET.C, PLANET.R);
   if (!loading && !$('mask').classList.contains('on')) updateMarkers(dt, time);
@@ -2318,7 +2476,6 @@ function loop() {
   lightRig.orient(_lpU);
   updateSeeds(time, fp, _lpU, _lpE, _lpN, camera, !scenicView && !reducedMotion.matches && !paveDir(_lpU));
   lakeside?.update(time);
-  lakeRail?.update(paused?0:dt,fp,scenicView);
   beachPrints?.update(time,walker.position,!loading&&!scenicView&&!state.onBike&&!foot.air&&!foot.swimming&&foot.speed>.2);
   updateGardens?.(fp,scenicView);
   if (meadowPlants) {
@@ -2367,7 +2524,7 @@ async function boot() {
   const c = await openCache();
   if (c) {
     const cached = await withTimeout(c.match('./assets/planet-city.fbx'), 6000, null);
-    setTip(cached ? '本机已有缓存，马上就好' : '首次加载约 19MB，下载一次后会存到本机，之后秒开');
+    setTip(cached ? '正在读取本机缓存…' : '首次加载需要下载场景资源，建议使用 Wi-Fi');
   } else {
     setTip('本机缓存不可用（需要 https 打开），每次都要重新下载');
   }
@@ -2877,7 +3034,7 @@ async function boot() {
   }
 
   clock.getDelta();
-  toast(IS_MOBILE?'沿箭头找居民 · 靠近后点对话':'WASD 骑行 · 靠近居民按 E 对话');
+  if(!atStation())toast(IS_MOBILE?'沿箭头找居民 · 靠近后点对话':'WASD 骑行 · 靠近居民按 E 对话');
   loop();
 }
 
