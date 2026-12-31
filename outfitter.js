@@ -7,7 +7,7 @@ const rides=[['奶油轻骑',0],['落日巡游',150],['森野货运',320]];
 const colors=[['原色',0xffffff,0],['薄荷',0x86ffd9,100],['蜜桃',0xff9b88,100],['晴空',0x91c7ff,200]];
 const storageKey='little-planet-courier-v1';
 
-export function createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud}){
+export function createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud,sound}){
   const clothes=makeApparel(rig,boyRoot);
   const bikes=[bikeMesh,makeBike(false),makeBike(true)];
   bikeHolder.add(...bikes.slice(1));
@@ -115,7 +115,7 @@ export function createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud})
       }
       const tabs=section('gear-tabs');
       for(const name of bag?['装扮','物品']:['载具','涂装']){
-        button(tabs,name,()=>{tab=name;selected=name==='载具'?bike:paint;render();},tab===name);
+        button(tabs,name,()=>{sound.cue('tap');tab=name;selected=name==='载具'?bike:paint;render();},tab===name);
       }
       const balance=document.createElement('b');
       balance.textContent=state.coin+' 金币';
@@ -130,6 +130,7 @@ export function createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud})
         if(tab==='装扮'){
           for(const [slot,label] of Object.entries(slots)){
             button(choices,label+ (worn.has(slot)?'　✓':'　＋'),()=>{
+              sound.cue('equip');
               if(worn.has(slot))worn.delete(slot);else worn.add(slot);
               equip();save();render();
             },worn.has(slot));
@@ -150,12 +151,13 @@ export function createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud})
         model=previews[vehicle?selected:bike];
         model.material.color.setHex(colors[vehicle?paint:selected][1]);
         items.forEach(([name],index)=>{
-          const option=button(choices,name+(index===current?'　✓':''),()=>{selected=index;render();},index===selected);
+          const option=button(choices,name+(index===current?'　✓':''),()=>{sound.cue('tap');selected=index;render();},index===selected);
           if(!vehicle)option.style.setProperty('--paint','#'+colors[index][1].toString(16).padStart(6,'0'));
         });
         const short=cost-state.coin;
         const label=current===selected?'使用中':owned.has(key)?'立即换上':short>0?cost+' 金币 · 还差 '+short:cost+' 金币购买并换上';
         const buy=button(choices,label,()=>{
+          sound.cue(owned.has(key)?'equip':'purchase');
           if(!owned.has(key)){
             if(cost>state.coin)return;
             state.coin-=cost;

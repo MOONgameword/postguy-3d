@@ -455,6 +455,21 @@ body:has(.mask.on) #btnQuiet { visibility:hidden; }
 .panel .list .purchase { background:#b6502a; color:white; border-color:transparent; }
 .panel .list .purchase:disabled { background:#e5dbc5; color:#705e45; }
 .panel .list button[style*="--paint"]::before { display:block; height:15px; width:15px; margin-right:6px; }
+.sound-settings { width:100%; border-radius:16px; background:#e8e6cd; padding:9px 12px; }
+.sound-settings header,.sound-settings label { display:flex; align-items:center; justify-content:space-between; }
+.sound-settings header { margin-bottom:5px; color:#316258; }
+.panel .sound-settings #soundToggle { width:auto; background:#34655c; color:#fff7e2; font-size:13px;
+  padding:7px 13px; border:0; border-radius:16px; }
+.panel .sound-settings #soundToggle[aria-pressed=true] { background:#ad492c; }
+.sound-settings label { gap:10px; font-size:13px; min-height:33px; color:#534335; }
+.sound-settings input { flex:1; min-width:55px; width:0; accent-color:#307464; height:30px; touch-action:none; }
+.sound-settings output { width:38px; text-align:right; font-variant-numeric:tabular-nums; }
+@media (orientation:landscape) and (max-height:560px) and (min-width:610px) {
+  .hud .mask[data-panel=help] .panel { width:min(95%,710px); }
+  .mask[data-panel=help] .panel .list { display:grid; grid-template-columns:.97fr 1.14fr; gap:4px 16px; }
+  .mask[data-panel=help] .sound-settings { grid-row:1 / span 6; }
+  .mask[data-panel=help] .panel .list > div { padding:3px; align-items:center; font-size:12px; }
+}
 @media(max-width:520px){
   .mask[data-panel=bag] .list,.mask[data-panel=shop] .list { grid-template-columns:1fr; gap:8px; }
   .gear-choices { grid-template-columns:1fr 1fr; }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { createOutfitter } from './outfitter.js?v=petal1';
+import { createOutfitter } from './outfitter.js?v=sound1';
+import { createSoundscape } from './soundscape.js?v=sound1';
 import {createSceneOutline} from './scene-outline.js?v=light1';
 import {loadPanda, PANDA_URL} from './panda-character.js?v=20260930-28';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
@@ -16,7 +17,7 @@ import { decodeRoadGeometry, installRoadGeometry, installJunctionFurniture } fro
 import { createToonVehicleFleet } from './toon-vehicles.js?v=20261026-distance-v1';
 import { createTrafficLanes } from './traffic-lanes.js?v=20261013-01';
 import { installBuildingRoadLayout } from './building-road-layout.js?v=20261014-frontage';
-import { createLakeside, isLakeWater, lakePoint, lakePolar, beachRadius, LAKE_WATER } from './lakeside.js?v=station7';
+import { createLakeside, isLakeWater, lakePoint, lakePolar, lakeMetric, beachRadius, LAKE_WATER } from './lakeside.js?v=station7';
 import { reduceSceneDensity } from './scene-density.js?v=20261014-clean-sidewalk';
 import { raiseGrassLevel } from './grass-level.js?v=20261021-norock';
 import { createCollisionWorld, sweepSphere, decodeFootprints } from './collision-world.js?v=town3';
@@ -145,6 +146,7 @@ document.documentElement.dataset.light = 'day';
 let lakeside = null, lakeRail=null;
 const railLookout=lakePoint(28,83,602);
 let loading = true;
+const sound=createSoundscape();
 
 /* Bright anime-style palette: clean saturated colours, fresh greens, crisp contrast. */
 const WASH = { sat: 1.26, contrast: 1.11, coolShadow: 0.08 };
@@ -1500,6 +1502,7 @@ function dismount() {
   walker.visible = true;
   // Preserve the previous action so playAnim can fade the riding pose out.
   playAnim('idle', { fade: 0.12 });
+  sound.cue('dismount');
   setRideBtn();
   toast('下车 · 持续向前自动跑，轻点空白处跳跃');
 }
@@ -1517,6 +1520,7 @@ function mount() {
   boy.pivot.position.copy(boy.seat);
   // Fade out the on-foot action when returning to the saddle.
   playAnim('sit', { fade: 0.15 });
+  sound.cue('mount');
   setRideBtn();
   toast('上车 · 摇杆前推加速，后拉减速或倒车');
 }
@@ -1545,6 +1549,7 @@ function stationAction(){
     return;
   }
   if(!atStation()||stationSign.disabled)return;
+  sound.cue('tap');
   if(stop.phase!=='open'){
     lakeRail.wait();
     toast('请在码头候车');
@@ -1566,6 +1571,7 @@ function stationAction(){
   foot.swimming=foot.air=false;
   footShadow.visible=false;
   trip.phase='boarding';
+  sound.cue('board');
   trip.elapsed=trip.yaw=0;
   trip.blend=0;
   trip.wide=false;
@@ -1575,6 +1581,7 @@ function stationAction(){
   document.body.classList.add('train-trip');
 }
 function leaveTrain(){
+  sound.speak('panda','到啦');
   trip.phase='leaving';
   trip.elapsed=0;
   boy.pivot.position.setScalar(0);
@@ -1653,6 +1660,7 @@ function updateStationPrompt(){
 }
 stationSign.onclick=stationAction;
 $('trainView').onclick=()=>{
+  sound.cue('tap');
   trip.wide=!trip.wide;
   $('trainView').textContent=trip.wide?'车窗近景':'列车全景';
 };
@@ -1683,6 +1691,7 @@ function addXp(n) {
   while (state.xp >= state.xpMax) {
     state.xp -= state.xpMax;
     state.lv++;
+    sound.cue('level');
     state.xpMax = Math.round(state.xpMax * 1.35);
     toast('升级！Lv.' + state.lv);
   }
@@ -1751,6 +1760,7 @@ function reachTarget() {
   state.stopTime=state.onBike ? .32 : 0;
   if(state.phase==='pickup'){
     state.parcel=1;
+    sound.cue('accept');
     state.phase='deliver';
     if(!reducedMotion.matches)flyLetter();
     nextTask(destination);
@@ -1759,6 +1769,7 @@ function reachTarget() {
     state.parcel=0;
     state.coin+=reward;
     state.delivered++;
+    sound.cue('delivery');
     addXp(35);
     outfitter.save();
     state.phase='pickup';
@@ -1835,6 +1846,7 @@ addEventListener('keydown', e => {
 
 function openPanel(panel) {
   resetMovement();
+  sound.cue(panel==='talk'||panel==='help'?'tap':panel);
   const list = $('pList');
   outfitter.close();
   list.replaceChildren();
@@ -1855,6 +1867,7 @@ function openPanel(panel) {
     message.className='speech';
     message.textContent=pickup?'能帮我把'+goods+'送给'+destination.name+'吗？':'是'+sender.name+'寄来的'+goods+'！辛苦你跑这一趟啦。';
     list.append(message);
+    sound.speak(state.resident.kind,message.textContent);
     line('送给'+destination.name,Math.round(destination.distance/S)+' 米');
     line('委托报酬',reward+' 金币 · 35 经验');
     $('confirmJob').textContent=pickup?'接受委托':'交付包裹';
@@ -1868,7 +1881,8 @@ function openPanel(panel) {
     $('pTitle').textContent=panel==='bag'?'小熊背包':'星球车行';
     outfitter.open(panel,list,state.parcel?goods:'暂无包裹');
   } else {
-    $('pTitle').textContent = '操作指南';
+    $('pTitle').textContent = '设置与操作';
+    sound.controls(list);
     line('居民委托',IS_MOBILE?'靠近后点对话':'靠近后按 E 对话');
     line('骑行', IS_MOBILE?'左侧上推加速，下拉减速':'WASD 或方向键 · 空格刹车');
     line('上下车', IS_MOBILE?'停稳后点爪印':'停稳后按 F');
@@ -1884,6 +1898,8 @@ document.querySelectorAll('.bbtn').forEach(b => b.addEventListener('keydown', e 
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); }
 }));
 $('pClose').onclick = () => {
+  sound.hush();
+  sound.cue('close');
   $('mask').classList.remove('on');
   $('confirmJob').hidden=true;
   outfitter.close();
@@ -1898,6 +1914,7 @@ function syncMapView() {
   }
 }
 function toggleView() {
+  sound.cue('map');
   scenicView = !scenicView;
   resetMovement();
   syncMapView();
@@ -1912,6 +1929,7 @@ for (const id of ['mini', 'mapLocation']) {
   });
 }
 $('btnQuiet').onclick = () => {
+  sound.cue('tap');
   joystick.reset();
   const quiet = document.body.classList.toggle('quiet');
   $('btnQuiet').textContent = quiet ? '显示界面' : '收起界面';
@@ -2133,6 +2151,7 @@ function updatePlayer(dt) {
 
   const step = state.speed * dt;
   if (!slide(state.q, _plQ, step, CFG.bikeRadius)) {
+    if(Math.abs(state.speed)>4*S)sound.cue('bump');
     state.speed *= 0.35;
     state.hits = (state.hits || 0) + 1;
   }
@@ -2198,6 +2217,7 @@ function updateFoot(dt) {
   const inWater = isLakeWater(_lakeWorld.copy(_ftU).multiplyScalar(600).add(PLANET.C));
   const swimming = inWater && waterSurfaceR(_ftU) - groundR(_ftU) > (foot.swimming ? .58 : .68) * S;
   if (swimming !== foot.swimming) {
+    sound.cue('splash');
     foot.swimming = swimming;
     if (swimming) { jumpBuffer = 0; foot.air = false; foot.vy = 0; foot.h = 0; toast('开始游泳 · 摇杆划水'); }
   }
@@ -2210,6 +2230,7 @@ function updateFoot(dt) {
       foot.h = 0;
       foot.air = false;
       landingTime = .18;
+      sound.cue('land');
       foot.vy = 0;
       boy.cur = '';
     }
@@ -2220,6 +2241,7 @@ function updateFoot(dt) {
     jumpBuffer = landingTime = 0;
     foot.air = true;
     foot.vy = CFG.jumpVel;
+    sound.cue('jump');
     boy.cur = '';
     playAnim('jump', { fade: .06, once: true, speed: 1.35 });
   }
@@ -2464,6 +2486,16 @@ function loop() {
 
   const fp = focusPos();
   fUp(focusFrame(), _lpU);
+  const ridingSteps=trip.phase==='boarding'||trip.phase==='leaving';
+  const shoreDistance=fp.distanceTo(railLookout);
+  const dock=shoreDistance<55&&fp.distanceTo(stationMiddle)<30;
+  const terrain=dock||ridingSteps?'wood':beachRadius(fp)?'sand':paveDir(_lpU)?'paving':'grass';
+  sound.update(dt,{
+    speed:ridingSteps?4.4:Math.abs(focusSpeed())/S,bike:state.onBike,air:foot.air,swimming:foot.swimming&&!state.onBike,
+    walking:ridingSteps||(!riding()&&!state.onBike),passenger:riding(),paused,terrain,
+    lake:1-THREE.MathUtils.smoothstep(lakeMetric(fp),1,1.43),
+    trainDistance:fp.distanceTo(lakeRail.stop.position),trainSpeed:lakeRail.stop.speed,trainPhase:lakeRail.stop.phase
+  });
   horizonCull(focusFrame());
   streetDressing?.update(camera.position,scenicView,performance.now(),camera);
   sunnyStreets?.update(camera.position,scenicView,performance.now(),camera);
@@ -2770,7 +2802,7 @@ async function boot() {
 
   rig.updateWorldMatrix(true,true);
   lightRig.apply(bikeHolder);
-  outfitter=createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud});
+  outfitter=createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud,sound});
   syncHud();
   setProgress(0.93, '寻找街坊…');
   const districtCode=new URLSearchParams(location.search).get('district')||'market';
@@ -2896,6 +2928,7 @@ async function boot() {
   lightRig.apply(scene);
   horizonCull(focusFrame());
   loading=false;
+  sound.ready();
   $('loading').style.display = 'none';
   renderScene();
 
