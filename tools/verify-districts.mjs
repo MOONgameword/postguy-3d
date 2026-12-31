@@ -7,7 +7,7 @@ import {createRoadQuery} from './road-plan-utils.mjs';
 import {installTestTerrain} from './install-test-terrain.mjs';
 import {createLakeside,lakeMetric} from '../lakeside.js';
 import {installTestJapanBuildings,loadTestJapan} from './install-test-japan.mjs';
-import {decodeAuthoredTree,installAuthoredTrees,withLeafCards} from '../authored-trees.js';
+import {decodeAuthoredTree,installAuthoredTrees,withLeafCards,TREE_META_URL,TREE_MESH_URL} from '../authored-trees.js';
 import {installRoadGeometry,decodeRoadGeometry,installJunctionFurniture} from '../road-geometry.js';
 import {reduceSceneDensity} from '../scene-density.js';
 import {raiseGrassLevel} from '../grass-level.js';
@@ -29,8 +29,9 @@ reduceSceneDensity(city);
 installTestJapanBuildings(city,placements);
 installBlocks(city,blocks);
 raiseGrassLevel(city);
-const trees=withLeafCards(decodeAuthoredTree(fs.readFileSync('assets/trees/tree2-v1.bin'),read('trees/tree2-v1.json')));
-installAuthoredTrees(city,trees);
+const trees=withLeafCards(decodeAuthoredTree(fs.readFileSync(TREE_MESH_URL),JSON.parse(fs.readFileSync(TREE_META_URL))));
+const treeStats=installAuthoredTrees(city,trees);
+console.log(treeStats);
 const layout=read('japan/dressing-layout-v4.json');
 assert.ok(layout.placements.every(item=>!/^SM_(carton|entrance_fence|bucket|broom_stick)/.test(item.asset)));
 const dressing=installJapanDressing(city,loadTestJapan('props'),{material:new T.MeshLambertMaterial()},layout);
@@ -97,6 +98,6 @@ if(process.argv.includes('--bake')){
   const packed=deflateSync(JSON.stringify(rows));
   const decoded=decodeFootprints(packed);
   for(const [key,shape] of rows)assert.deepEqual(Array.from(decoded.get(key).mask),shape.mask);
-  fs.writeFileSync('assets/japan/footprints-v4.bin',packed);
+  fs.writeFileSync('assets/japan/footprints-v5.bin',packed);
   console.log('Checked footprints',rows.length,packed.length);
 }

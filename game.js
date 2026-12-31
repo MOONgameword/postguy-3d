@@ -8,7 +8,7 @@ import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=light1';
 import { daylight } from './daylight.js?v=rail5';
-import { createLakeRail } from './lake-rail.js?v=shore2';
+import { createLakeRail } from './lake-rail.js?v=shore3';
 import { installBlocks,blockPoint,plantCourts } from './districts.js?v=rail4';
 import { neighborhood, sidewalkRoutes } from './neighbors.js?v=shore1';
 import { installSunnyStreets } from './sunny-streets.js?v=town3';
@@ -17,7 +17,7 @@ import { decodeRoadGeometry, installRoadGeometry, installJunctionFurniture } fro
 import { createToonVehicleFleet } from './toon-vehicles.js?v=20261026-distance-v1';
 import { createTrafficLanes } from './traffic-lanes.js?v=20261013-01';
 import { installBuildingRoadLayout } from './building-road-layout.js?v=20261014-frontage';
-import { createLakeside, isLakeWater, lakePoint, lakePolar, lakeMetric, beachRadius, LAKE_WATER } from './lakeside.js?v=shore2';
+import { createLakeside, isLakeWater, lakePoint, lakePolar, lakeMetric, beachRadius, LAKE_WATER } from './lakeside.js?v=shore3';
 import { reduceSceneDensity } from './scene-density.js?v=20261014-clean-sidewalk';
 import { raiseGrassLevel } from './grass-level.js?v=20261021-norock';
 import { createCollisionWorld, sweepSphere, decodeFootprints } from './collision-world.js?v=town3';
@@ -30,7 +30,8 @@ import { installFootbridges, createFootbridgeWalk, FOOTBRIDGE_URL } from './foot
 import { installSoftTerrain, smoothTerrainNormals } from './soft-terrain.js?v=20260929-11';
 import { scatterMeadow, createMeadowPlants, createGrassCards, treeGardens, GRASS_TEXTURE_URL } from './meadow-plants.js?v=rail4';
 import { decodeJapanAssets, japanMaterials, installJapanBuildings } from './japan-assets.js?v=20261026-canopy-v1';
-import { decodeAuthoredTree, withLeafCards, installAuthoredTrees, TREE_LEAF_MASK_URL } from './authored-trees.js?v=rail5';
+import { decodeAuthoredTree, withLeafCards, installAuthoredTrees, TREE_LEAF_MASK_URL,
+  TREE_MESH_URL, TREE_META_URL, TREE_BARK_URL, TREE_DETAIL_URL } from './authored-trees.js?v=fbx1';
 import { installJapanDressing } from './japan-dressing.js?v=town3';
 import { installStreetComponents } from './street-components.js?v=20261026-no-sidewalk-props-v1';
 import { installFloatingStick } from './floating-stick.js?v=20260929-16';
@@ -2555,7 +2556,7 @@ function loop() {
 async function boot() {
   resize();
   const environmentReady=lightRig.load(fetchAsset).catch(error=>console.warn('Sky light unavailable',error));
-  const staticColliders=fetchAsset('./assets/japan/footprints-v4.bin').then(decodeFootprints).catch(()=>null);
+  const staticColliders=fetchAsset('./assets/japan/footprints-v5.bin').then(decodeFootprints).catch(()=>null);
   const c = await openCache();
   if (c) {
     const cached = await withTimeout(c.match('./assets/planet-city.fbx'), 6000, null);
@@ -2613,7 +2614,7 @@ async function boot() {
   setProgress(0.52, '测量星球…');
   fitPlanet(city);
   setProgress(0.54, '连接圆弧路口…');
-  const [roundedRoads, junctionFurniture, softTerrain, terrainProps, buildingLayout, trafficData, roadsideProps, buildingManifest, buildingMeshes, buildingAtlas, crosswalkSignals, treeAsset, treeLeafMask,grassTexture] = await Promise.all([
+  const [roundedRoads, junctionFurniture, softTerrain, terrainProps, buildingLayout, trafficData, roadsideProps, buildingManifest, buildingMeshes, buildingAtlas, crosswalkSignals, treeAsset, treeLeafMask,grassTexture,bark,detail] = await Promise.all([
     withRetry('./assets/roads-rounded-v16.bin', () => fetchAsset('./assets/roads-rounded-v16.bin')),
     withRetry('./assets/junction-furniture-v4.json', () => fetchAsset('./assets/junction-furniture-v4.json')),
     withRetry('./assets/terrain-soft-v1.bin', () => fetchAsset('./assets/terrain-soft-v1.bin')),
@@ -2626,10 +2627,10 @@ async function boot() {
     loadTex('./assets/japan/buildings-atlas-v1.png'),
     withRetry('./assets/crosswalk-signals-v1.json', () => fetchAsset('./assets/crosswalk-signals-v1.json')),
     Promise.all([
-      withRetry('./assets/trees/tree2-v1.bin', () => fetchAsset('./assets/trees/tree2-v1.bin')),
-      withRetry('./assets/trees/tree2-v1.json', () => fetchAsset('./assets/trees/tree2-v1.json'))
+      withRetry(TREE_MESH_URL, () => fetchAsset(TREE_MESH_URL)),
+      withRetry(TREE_META_URL, () => fetchAsset(TREE_META_URL))
     ]).then(([bytes,manifest])=>withLeafCards(decodeAuthoredTree(bytes,JSON.parse(new TextDecoder().decode(manifest))))),
-    loadTex(TREE_LEAF_MASK_URL),loadTex(GRASS_TEXTURE_URL)
+    loadTex(TREE_LEAF_MASK_URL),loadTex(GRASS_TEXTURE_URL),loadTex(TREE_BARK_URL),loadTex(TREE_DETAIL_URL)
   ]);
   installRoadGeometry(city, decodeRoadGeometry(roundedRoads));
   installJunctionFurniture(city, JSON.parse(new TextDecoder().decode(junctionFurniture)));
@@ -2650,7 +2651,6 @@ async function boot() {
   installBlocks(city,districts.blocks);
   if (DEBUG) console.info('Japan buildings:', JSON.stringify(buildingStats));
   installBuildingRoadLayout(city,JSON.parse(new TextDecoder().decode(roadsideProps)));
-  if (DEBUG) console.info('Street layout release: 20261122-tree2-v1 (roads v16, Japan buildings, authored Tree 2)');
 
   setProgress(0.575, '替换路灯与街道组件…');
   const streetKit = await loadGLB('./assets/street-components-v1.glb');
@@ -2679,8 +2679,8 @@ async function boot() {
   const grassLevel = raiseGrassLevel(city);
   if (DEBUG) console.info('Grass level:', grassLevel);
   setProgress(0.58, '种下三渲二树木…');
-  const trees = installAuthoredTrees(city, treeAsset, { mobile: IS_MOBILE, leafMask:treeLeafMask });
-  if (DEBUG) console.info('Authored Tree 2:', JSON.stringify(trees));
+  const trees = installAuthoredTrees(city, treeAsset, { mobile: IS_MOBILE, leafMask:treeLeafMask, bark, detail });
+  if (DEBUG) console.info(treeAsset.source, JSON.stringify(trees));
   /* 场景里不要石头：去掉城市自带的 Rock_* 模型（在烘焙地面 / 碰撞 / 撒草之前，草会长满原来的位置） */
   const rockMeshes = [];
   city.traverse(o => { if (o.isMesh && /^Rock_/.test(o.name)) rockMeshes.push(o); });

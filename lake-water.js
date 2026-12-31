@@ -90,13 +90,18 @@ export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius})
   `;
   const sandOptions={color:0xffffff,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2};
   const sandMat=shaderMaterial(new T.MeshLambertMaterial(sandOptions),'clear-lake-sand-v2',sandFragment);
-  const sand=meshSurface(Array.from({length:53},(_,i)=>i*1.04/52),q=>bedRadius(q)+.14,sandMat,'Planet_LakeShore');sand.receiveShadow=true;
-  // Only the dry outer rim blends over the real grass texture. Keep the lakebed
-  // opaque and draw this shallow overlay before water, without writing depth.
-  const edgeMat=shaderMaterial(new T.MeshLambertMaterial({...sandOptions,transparent:true,depthWrite:true,alphaTest:.025,side:T.FrontSide}),'clear-lake-sand-edge-v1',sandFragment+`
+  const edgeMat=shaderMaterial(new T.MeshLambertMaterial({...sandOptions,transparent:true,depthWrite:false,side:T.FrontSide}),'clear-lake-sand-edge-v2',sandFragment+`
     float edgeNoise=(lakeNoise(lakeUv*.12)-.5)*.012;
     diffuseColor.a=1.0-smoothstep(1.048,1.112,q+edgeNoise);
   `);
+  const sandRings=Array.from({length:53},(_,index)=>index*1.04/52);
+  const sand=meshSurface(sandRings,q=>bedRadius(q)+.14,[sandMat,edgeMat],'Planet_LakeShore');
+  const firstShallowVertex=sandRings.findIndex(ring=>ring>.92)*N;
+  const split=sand.geometry.index.array.findIndex(vertex=>vertex>=firstShallowVertex);
+  const deepCount=split-split%3;
+  sand.geometry.addGroup(0,deepCount,0);
+  sand.geometry.addGroup(deepCount,sand.geometry.index.count-deepCount,1);
+  sand.receiveShadow=true;
   const edge=meshSurface(Array.from({length:9},(_,i)=>1.04+i*.01),q=>bedRadius(q)+.14,edgeMat,'LakeShoreBlend');
   edge.receiveShadow=true;edge.renderOrder=2;
   const swell=`

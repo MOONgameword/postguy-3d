@@ -2,12 +2,16 @@ import * as T from 'three';
 import {unzlibSync} from './vendor/libs/fflate.module.js';
 import {useOutlineMask} from './outline-mask.js?v=20261026-canopy-v1';
 
+export const TREE_MESH_URL='./assets/trees/tree-fbx-v1.bin';
+export const TREE_META_URL='./assets/trees/tree-fbx-v1.json';
+export const TREE_BARK_URL='./assets/trees/tree-bark-v1.jpg';
+export const TREE_DETAIL_URL='./assets/trees/tree-bark-detail-v1.png';
 export const TREE_LEAF_MASK_URL='./assets/trees/tree-leaves03-v1.png';
 
 // Replace the solid crown with masked cards sampled over its authored lobes.
 // Both distance levels retain the same trunk and canopy shape.
 export function withLeafCards(asset) {
-  const source=asset.near,p=source.attributes.position,n=source.attributes.normal;
+  const source=asset.crown,p=source.attributes.position,n=source.attributes.normal;
   const faces=[],a=new T.Vector3(),b=new T.Vector3(),c=new T.Vector3();let area=0;
   const crown=new T.Box3();
   for(let i=0;i<p.count;i+=3)if(source.attributes.outlineAllowed.getX(i)>1.5){
@@ -20,12 +24,8 @@ export function withLeafCards(asset) {
   const radial=new T.Vector3(),shade=new T.Vector3();
   function build(base,count,size) {
     let seed=73921;const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
-    const pos=[],norm=[],uv=[],mask=[];
-    // Keep only the authored bark from this LOD, removing every solid leaf face.
-    for(let i=0;i<base.attributes.position.count;i++)if(base.attributes.outlineAllowed.getX(i)<1.5){
-      pos.push(base.attributes.position.getX(i),base.attributes.position.getY(i),base.attributes.position.getZ(i));
-      norm.push(base.attributes.normal.getX(i),base.attributes.normal.getY(i),base.attributes.normal.getZ(i));uv.push(-1,-1);mask.push(1);
-    }
+    const pos=Array.from(base.attributes.position.array),norm=Array.from(base.attributes.normal.array);
+    const uv=Array.from(base.attributes.uv.array),mask=Array.from(base.attributes.outlineAllowed.array);
     const center=new T.Vector3(),normal=new T.Vector3(),tangent=new T.Vector3(),bitangent=new T.Vector3(),point=new T.Vector3();
     for(let k=0;k<count;k++){
       const value=random()*area;let low=0,high=faces.length-1;
@@ -69,15 +69,16 @@ function cutoutLeaves(material,texture) {
   material.onBeforeCompile=function(shader,renderer){
     compile.call(this,shader,renderer);
     shader.uniforms.treeLeafMask={value:texture};
-    shader.vertexShader='varying vec2 treeLeafUv;\n'+shader.vertexShader;
-    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntreeLeafUv=uv;');
+    const maskAttribute=material.isMeshDepthMaterial?'attribute float outlineAllowed;':'';
+    shader.vertexShader=maskAttribute+'varying vec2 treeLeafUv;\n'+shader.vertexShader;
+    shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntreeLeafUv=outlineAllowed>1.5?uv:vec2(-1.);');
     shader.fragmentShader='uniform sampler2D treeLeafMask; varying vec2 treeLeafUv;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(treeLeafUv.x>=0. && texture2D(treeLeafMask,treeLeafUv).r<.45)discard;');
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
       if(treeLeafUv.x>=0.) normal=normalize(vNormal);`);
   };
   material.side=T.DoubleSide;material.shadowSide=T.DoubleSide;
-  material.customProgramCacheKey=()=> 'tree2-leafcards-v2-'+material.type;
+  material.customProgramCacheKey=()=> 'fbx-bark-leaves-v1-'+material.type;
   return material;
 }
 
@@ -86,29 +87,53 @@ export function authoredTreeDepthMaterial(leafMask) {
 }
 
 export function decodeAuthoredTree(bytes,manifest) {
-  const raw=unzlibSync(new Uint8Array(bytes)), floats=new Float32Array(raw.buffer,raw.byteOffset,raw.byteLength/4);
+  const raw=unzlibSync(new Uint8Array(bytes));
+  const floats=new Float32Array(raw.buffer,raw.byteOffset,raw.byteLength/4);
   const geometries={};
-  for(const [name,r] of Object.entries(manifest.ranges)) {
-    const g=new T.BufferGeometry(),a=floats.subarray(r.start*7,(r.start+r.count)*7);
-    for(const [key,offset,size] of [['position',0,3],['normal',3,3],['outlineAllowed',6,1]]) {
-      const values=new Float32Array(r.count*size);
-      for(let i=0;i<r.count;i++)for(let j=0;j<size;j++)values[i*size+j]=a[i*7+offset+j];
-      g.setAttribute(key,new T.BufferAttribute(values,size));
+  for(const [name,range] of Object.entries(manifest.ranges)){
+    const geometry=new T.BufferGeometry();
+    const data=floats.subarray(range.start*manifest.stride,(range.start+range.count)*manifest.stride);
+    for(const [key,offset,size] of [['position',0,3],['normal',3,3],['uv',6,2]]){
+      const values=new Float32Array(range.count*size);
+      for(let index=0;index<range.count;index++){
+        const start=index*manifest.stride+offset;
+        for(let channel=0;channel<size;channel++)values[index*size+channel]=data[start+channel];
+      }
+      geometry.setAttribute(key,new T.BufferAttribute(values,size));
     }
-    g.computeBoundingBox();g.computeBoundingSphere();geometries[name]=g;
+    geometry.setAttribute('outlineAllowed',new T.BufferAttribute(new Float32Array(range.count).fill(name==='crown'?2:1),1));
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    geometries[name]=geometry;
   }
-  return {...geometries,palettes:manifest.palettes};
+  return {...geometries,trunk:geometries.near,palettes:manifest.palettes,source:manifest.source};
 }
 
-export function authoredTreeMaterial(palettes,leafMask=null) {
-  const material=new T.MeshLambertMaterial({name:'Tree2_AuthoredToon'});
+export function authoredTreeMaterial(palettes,leafMask=null,bark=null,detail=null) {
+  if(detail)detail.colorSpace=T.NoColorSpace;
+  const material=new T.MeshStandardMaterial({
+    name:'Tree_CrownAndBark',map:bark,normalMap:detail,roughness:.82
+  });
   const vec=c=>`vec3(${c.map(x=>x.toFixed(7)).join(',')})`;
   material.onBeforeCompile=shader=>{
-    shader.vertexShader='varying float crownHeight,orchard; varying vec3 woodCoord;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-      woodCoord=position;
+    shader.vertexShader='varying float crownHeight,orchard;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
       crownHeight=smoothstep(.28,.94,position.y);
       orchard=sin(dot(modelMatrix[3].xyz,vec3(.025,.033,.038))+.63*sin(modelMatrix[3].z*.11));`);
-    shader.fragmentShader='varying float crownHeight,orchard; varying vec3 woodCoord;\n'+shader.fragmentShader;
+    shader.fragmentShader='varying float crownHeight,orchard;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <map_fragment>',`
+        #ifdef USE_MAP
+          if(vOutlineAllowed<1.5)diffuseColor.rgb*=texture2D(map,vMapUv).rgb;
+        #endif`)
+      .replace('#include <normal_fragment_maps>',`
+        #ifdef USE_NORMALMAP_TANGENTSPACE
+          if(vOutlineAllowed<1.5){
+            vec3 detailSample=texture2D(normalMap,vNormalMapUv).rgb;
+            vec2 slope=(detailSample.rg*2.-1.)*.72;
+            normal=normalize(tbn*vec3(slope,sqrt(max(.001,1.-dot(slope,slope)))));
+            roughnessFactor=clamp(detailSample.b,.43,1.);
+          }
+        #endif`);
     // Recreate the Blend's Shader-to-RGB colour ramp in the game renderer.
     // Normals and the scene sun drive discrete authored colours, not a baked light texture.
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -129,29 +154,20 @@ export function authoredTreeMaterial(palettes,leafMask=null) {
         vec3 honey=mix(vec3(.19,.095,.026),vec3(.98,.67,.069),sunlit);
         treeColor=mix(treeColor,blush,smoothstep(.71,.88,orchard));
         treeColor=mix(treeColor,honey,1.-smoothstep(-.94,-.77,orchard));
-      } else {
-        float height=woodCoord.y;
-        float foot=1.-smoothstep(.01,.19,height);
-        float shade=smoothstep(.31,.59,height);
-        float face=smoothstep(-.45,.86,treeLight);
-        vec3 wood=mix(vec3(.22,.115,.085),vec3(.55,.308,.169),face);
-        vec3 root=mix(vec3(.23,.152,.103),vec3(.62,.415,.248),face);
-        treeColor=mix(wood,root,foot)*(1.-.32*shade);
+        outgoingLight=treeColor*(vec3(.21,.28,.38)+outgoingLight*.85)+vec3(.23,.14,.018)*crownHeight*max(0.,treeLight);
       }
-      vec3 foliageLight=treeColor*(vec3(.21,.28,.38)+outgoingLight*.85)+vec3(.23,.14,.018)*crownHeight*max(0.,treeLight);
-      outgoingLight=vOutlineAllowed>1.5?foliageLight:treeColor*(vec3(.33,.32,.36)+min(outgoingLight,vec3(1.35))*.52);
       #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey=()=> 'authored-tree2-ramp-v1';
+  material.customProgramCacheKey=()=> 'authored-fbx-bark-v1';
   cutoutLeaves(material,leafMask);useOutlineMask(material);
   return material;
 }
 
 const hash=name=>{let h=2166136261;for(const c of name)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0;};
-export function installAuthoredTrees(city,asset,{mobile=false,leafMask=null}={}) {
+export function installAuthoredTrees(city,asset,{mobile=false,leafMask=null,bark=null,detail=null}={}) {
   city.updateMatrixWorld(true);
   const trees=[];city.traverse(o=>{if(o.isMesh&&/^Tree_/.test(o.name))trees.push(o);});
-  const material=authoredTreeMaterial(asset.palettes,leafMask),profiles=new Map();
+  const material=authoredTreeMaterial(asset.palettes,leafMask,bark,detail),profiles=new Map();
   const depth=leafMask?authoredTreeDepthMaterial(leafMask):null;
   const p=new T.Vector3(),axis=new T.Vector3(0,1,0);
   const tp=asset.trunk.attributes.position;let rootRadius=0;
@@ -166,33 +182,41 @@ export function installAuthoredTrees(city,asset,{mobile=false,leafMask=null}={})
       p.sub(pivot);p.addScaledVector(up,-p.dot(up));oldRadius=Math.max(oldRadius,p.length());
     }
     const scale=tree.userData.courtHeight||T.MathUtils.clamp(top-bottom,22,48)*.93;
-    // Narrow only the root to retain the original walkable roadside clearance.
-    const rootScale=Math.max(.1,Math.floor(Math.min(1,Math.max(.3,oldRadius)/(rootRadius*scale))*10)/10);
+    const id=hash(tree.name);
+    const spread=[.81,1.03,1.13,.95,1.18][id%5];
+    const form=new T.Vector3(scale*spread,scale*(.93+(id%9)*.018),scale*(.94+(id%4)*.045));
+    const rootSpan=rootRadius*Math.max(form.x,form.z);
+    const rootScale=T.MathUtils.clamp(Math.floor(10*Math.min(oldRadius,6.5)/rootSpan)/10,.55,1);
     if(!profiles.has(rootScale)){
       const profile={};
       for(const key of ['near','far','trunk']){
         const g=asset[key].clone(),v=g.attributes.position,mask=g.attributes.outlineAllowed;
         for(let i=0;i<v.count;i++)if(mask.getX(i)<1.5){
-          const height=v.getY(i),blend=1-T.MathUtils.smoothstep(height,0,.25);
-          const angle=Math.atan2(v.getZ(i),v.getX(i));
-          const buttress=(1-T.MathUtils.smoothstep(height,0,.145))*(.18+.12*Math.cos(angle*5));
-          const radius=(1-blend+blend*rootScale)*(1+buttress);
-          v.setX(i,v.getX(i)*radius);v.setZ(i,v.getZ(i)*radius);
+          const amount=T.MathUtils.clamp(v.getY(i)/.115,0,1);
+          const blend=amount*amount*(3-2*amount);
+          const derivative=6*amount*(1-amount)/.115;
+          const radius=T.MathUtils.lerp(rootScale,1,blend);
+          const slope=(1-rootScale)*derivative;
+          const embed=.006;
+          const normals=g.attributes.normal;
+          p.fromBufferAttribute(normals,i);
+          p.y=(p.y*radius-slope*(p.x*v.getX(i)+p.z*v.getZ(i)))/(1+embed*derivative);
+          p.normalize();
+          normals.setXYZ(i,p.x,p.y,p.z);
+          v.setXYZ(i,v.getX(i)*radius,v.getY(i)-embed*(1-blend),v.getZ(i)*radius);
         }
         g.computeBoundingBox();g.computeBoundingSphere();profile[key]=g;
       }
       profiles.set(rootScale,profile);
     }
-    const profile=profiles.get(rootScale),id=hash(tree.name);
+    const profile=profiles.get(rootScale);
     pivot.addScaledVector(up,bottom-pivot.dot(up)-.12);
     const q=new T.Quaternion().setFromUnitVectors(axis,up).multiply(new T.Quaternion().setFromAxisAngle(axis,id%6283/1000));
-    const spread=[.81,1.03,1.13,.95,1.18][id%5];
-    const form=new T.Vector3(scale*spread,scale*(.93+(id%9)*.018),scale*(.94+(id%4)*.045));
     new T.Matrix4().compose(pivot,q,form).premultiply(tree.parent.matrixWorld.clone().invert()).decompose(tree.position,tree.quaternion,tree.scale);
     tree.geometry=profile.near;tree.material=material;tree.castShadow=!mobile;tree.receiveShadow=true;
     if(depth)tree.customDepthMaterial=depth;else delete tree.customDepthMaterial;
     delete tree.userData.assetLod;
-    tree.userData.collisionGeometry=profile.trunk;tree.userData.stylizedTree=true;tree.userData.treeAsset='tree2-v1';
+    tree.userData.collisionGeometry=profile.trunk;tree.userData.stylizedTree=true;tree.userData.treeAsset=asset.source;
     tree.userData.treeLod={near:profile.near,far:profile.far};
   }
   city.updateMatrixWorld(true);

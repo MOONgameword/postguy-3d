@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
-import {installClearLake} from './lake-water.js?v=shore2';
+import {installClearLake} from './lake-water.js?v=shore3';
 import {dressPier} from './pier-detail.js?v=shore2';
 import {excludeFromOutline} from './outline-mask.js?v=20261027-v2';
 
