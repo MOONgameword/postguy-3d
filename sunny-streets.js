@@ -4,18 +4,18 @@ import * as T from 'three';
 // is carried by two sockets sampled on the actual near mesh, not its roof box.
 const cedar = 0x895941, ink = 0x493d3b, ivory = 0xffedcc, steel = 0x506675;
 const colors = [0x287972, 0xb84937, 0x355d89, 0xb67635, 0x75608a, 0x507747];
-const names = ['朝凪商店','若葉ストア','青空市場','日和マート',
-  '麦の家','月見そば','夕凪食堂','小春茶屋',
-  '潮風ラーメン','麺処 あかり','白波中華そば','こむぎ軒',
-  '山吹文具','まめ珈琲','花と葉','小鳥書店','つばめ堂','古本 灯台','森のパン','風鈴雑貨',
-  '木の実工房','喫茶 水玉','港の写真館','星野時計店','あさひ薬局','青葉洋品','紺屋染物','桜もち'];
+const names = ['晨光商店','新芽便利店','晴空集市','暖阳超市',
+  '麦香小馆','月下荞麦面','晚风食堂','小春茶馆',
+  '海风拉面','暖灯面馆','白浪汤面','麦穗面坊',
+  '金盏文具','豆豆咖啡','花叶小铺','小鸟书店','燕子铺','灯塔旧书','森林面包','风铃杂货',
+  '松果工坊','水珠茶室','港湾照相馆','星野钟表','朝阳药房','青叶服饰','蓝染工坊','樱花糕点'];
 
 function shopAtlas() {
   const c = document.createElement('canvas');
   c.width = c.height = 1024;
   const ctx = c.getContext('2d');
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = 'bold 43px "Yu Gothic", "Microsoft YaHei", sans-serif';
+  ctx.font = 'bold 43px "Microsoft YaHei", "PingFang SC", sans-serif';
   names.forEach((name, i) => {
     const x = i % 4 * 256, y = (i >> 2) * 128;
     const dark = ['#1c5655','#943d32','#264668','#694633'][i % 4];

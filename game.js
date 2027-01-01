@@ -8,10 +8,11 @@ import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=light1';
 import { daylight } from './daylight.js?v=rail5';
-import { createLakeRail } from './lake-rail.js?v=shore3';
+import { createLakeRail } from './lake-rail.js?v=town5';
+import { decodeIdyllic, reserveTown, clearFrontages, installIdyllic, townPoint, inTown } from './idyllic-town.js?v=town5';
 import { installBlocks,blockPoint,plantCourts } from './districts.js?v=rail4';
 import { neighborhood, sidewalkRoutes } from './neighbors.js?v=shore1';
-import { installSunnyStreets } from './sunny-streets.js?v=town3';
+import { installSunnyStreets } from './sunny-streets.js?v=cn1';
 import { createBeachPrints } from './beach-prints.js?v=town3';
 import { decodeRoadGeometry, installRoadGeometry, installJunctionFurniture } from './road-geometry.js?v=20261014-frontage';
 import { createToonVehicleFleet } from './toon-vehicles.js?v=20261026-distance-v1';
@@ -24,8 +25,8 @@ import { createCollisionWorld, sweepSphere, decodeFootprints } from './collision
 import { collectDeliverySites, createDeliveryPicker } from './delivery-sites.js?v=shore1';
 import { updateTaskMarker } from './task-markers.js?v=petal1';
 import { navigationAxes, navigationOffset, distanceArrowRotation, renderHeadingMap } from './navigation-indicators.js?v=20261123-nav-direction-v2';
-import { installSurfaceMaterials } from './surface-materials.js?v=town3';
-import { createManholes, MANHOLE_TEXTURES } from './manholes.js?v=20261021-02';
+import { installSurfaceMaterials } from './surface-materials.js?v=town5';
+import { createAvenue } from './avenue.js?v=town5';
 import { installFootbridges, createFootbridgeWalk, FOOTBRIDGE_URL } from './footbridges.js?v=20261021-ramp-v3';
 import { installSoftTerrain, smoothTerrainNormals } from './soft-terrain.js?v=20260929-11';
 import { scatterMeadow, createMeadowPlants, createGrassCards, treeGardens, GRASS_TEXTURE_URL } from './meadow-plants.js?v=rail4';
@@ -144,7 +145,7 @@ const lightRig=daylight(renderer,scene,sun,sceneOutline.reflections);
 const updateSeeds = createDriftingSeeds(scene, IS_MOBILE ? 44 : 78);
 let scenicView = new URLSearchParams(location.search).has('scenic');
 document.documentElement.dataset.light = 'day';
-let lakeside = null, lakeRail=null;
+let lakeside = null, lakeRail=null, village=null,avenue=null;
 const railLookout=lakePoint(28,83,602);
 let loading = true;
 const sound=createSoundscape();
@@ -1528,8 +1529,8 @@ function mount() {
 
 function toggleRide() { if(!riding())state.onBike ? dismount() : mount(); }
 
-const trip={phase:'ashore',elapsed:0,returnByBike:false,yaw:0,wide:false,blend:0,origin:new THREE.Vector3(),rotation:new THREE.Quaternion()};
-const seatPosition=new THREE.Vector3(),passengerDirection=new THREE.Vector3(),stationMiddle=lakePoint(28,61,602);
+const trip={phase:'ashore',returnByBike:false,yaw:0,wide:false,blend:0,rotation:new THREE.Quaternion()};
+const passengerDirection=new THREE.Vector3(),stationMiddle=lakePoint(28,61,602);
 const stationSign=$('trainAction');
 const riding=()=>trip.phase!=='ashore';
 function atStation(){
@@ -1558,7 +1559,6 @@ function stationAction(){
   }
   resetMovement();
   trip.returnByBike=state.onBike;
-  trip.origin.copy(focusPos());
   trip.rotation.copy(focusFrame());
   if(state.onBike){
     state.speed=0;
@@ -1571,61 +1571,33 @@ function stationAction(){
   foot.h=foot.vy=foot.speed=0;
   foot.swimming=foot.air=false;
   footShadow.visible=false;
-  trip.phase='boarding';
+  trip.phase='riding';
   sound.cue('board');
-  trip.elapsed=trip.yaw=0;
+  trip.yaw=0;
   trip.blend=0;
   trip.wide=false;
   $('trainView').textContent='列车全景';
-  playAnim('run',{fade:.12,speed:1.25});
   $('btnRide').hidden=true;
   document.body.classList.add('train-trip');
+  boy.pivot.position.copy(boy.seat);
+  boy.pivot.position.y-=.42;
+  playAnim('sit',{fade:0});
+  lakeRail.depart();
+  updatePassenger();
+  updateCamera(1);
+  updateStationPrompt();
 }
-function leaveTrain(){
-  sound.speak('panda','到啦');
-  trip.phase='leaving';
-  trip.elapsed=0;
-  boy.pivot.position.setScalar(0);
-  playAnim('run',{fade:.12,speed:1.2});
-}
-function updatePassenger(dt){
-  if(!riding())return;
+function updatePassenger(){
   const stop=lakeRail.stop;
-  trip.elapsed+=dt;
-  const leaving=trip.phase==='leaving';
-  if(trip.phase==='riding'&&stop.phase==='open'&&stop.timer>3){
-    leaveTrain();
-    return;
-  }
-  const duration=trip.origin.distanceTo(stop.dock)/17+1.18;
-  const progress=trip.phase==='riding'?1:clamp(trip.elapsed/duration,0,1);
-  const fraction=leaving?1-progress:progress;
-  const doorFraction=1.05/duration;
-  const approach=clamp(fraction/(1-doorFraction),0,1);
-  const inside=clamp(1-(1-fraction)/doorFraction,0,1);
-  seatPosition.set(.99,.01,4.64).applyQuaternion(stop.frame).add(stop.position);
-  if(trip.phase==='riding'){
-    walker.position.copy(seatPosition);
+  if(stop.phase!=='open'||stop.timer<=3){
+    walker.position.set(.99,.01,4.35).applyQuaternion(stop.frame).add(stop.position);
     passengerDirection.set(-1,0,0).applyQuaternion(stop.frame);
-  }else{
-    walker.position.lerpVectors(trip.origin,stop.dock,approach);
-    const passage=Math.min(1,inside*1.65);
-    walker.position.lerp(stop.position,passage);
-    walker.position.lerp(seatPosition,clamp((inside-.606)/.394,0,1));
-    passengerDirection.set(inside>.606?0:1,0,inside>.606?1:0).applyQuaternion(stop.frame);
-    if(leaving)passengerDirection.negate();
-  }
-  foot.q.copy(frameFromDir(walker.position.clone().sub(PLANET.C).normalize(),passengerDirection));
-  walker.quaternion.copy(foot.q);
-  if(progress<1||trip.phase==='riding')return;
-  if(!leaving){
-    trip.phase='riding';
-    boy.pivot.position.copy(boy.seat);
-    boy.pivot.position.y-=.42;
-    playAnim('sit',{fade:.18});
-    lakeRail.depart();
+    foot.q.copy(frameFromDir(fUp(stop.frame),passengerDirection));
+    walker.quaternion.copy(foot.q);
     return;
   }
+  sound.speak('panda','到啦');
+  boy.pivot.position.setScalar(0);
   trip.phase='ashore';
   stop.timer=10;
   document.body.classList.remove('train-trip');
@@ -1651,9 +1623,7 @@ function updateStationPrompt(){
   const waiting=moving&&lakeRail.length-stop.distance>46;
   let title=waiting?'候车 · 快进到站':moving?'列车进站中':stop.phase==='opening'?'正在开门':'车门关闭中';
   if(open)title='上车环湖 · '+Math.ceil(stop.timer)+' 秒';
-  if(trip.phase==='boarding')title='正在上车';
-  else if(trip.phase==='leaving')title='正在下车';
-  else if(trip.phase==='riding'&&waiting)title='提前回站';
+  if(trip.phase==='riding'&&waiting)title='提前回站';
   else if(trip.phase==='riding'&&open)title='即将发车';
   stationSign.disabled=riding()?trip.phase!=='riding'||!waiting:!open&&!waiting;
   const label=(!stationSign.disabled&&!IS_MOBILE?'E · ':'')+title;
@@ -2277,11 +2247,12 @@ const TOPDOWN = parseFloat((location.search.match(/[?&]top=?(\d*)/) || [])[1] ||
 
 /* 镜头往后退时撞到楼就拉近一点 */
 function cameraDistance(want) {
-  for (let d = 3 * S; d <= want; d += 0.9 * S) {
+  const compact=inTown(focusPos(),14);
+  for (let d = compact?S:3*S; d <= want; d += compact ? .45*S : .9*S) {
     _cdQ.copy(camQ);
     turn(_cdQ, Math.PI);
     advance(_cdQ, d);
-    if (blockedDir(fUp(_cdQ, _cdU), true)) return Math.max(5.5 * S, d - 0.9 * S);
+    if (blockedDir(fUp(_cdQ, _cdU), true)) return Math.max((compact?1.5:5.5)*S, d - 0.9 * S);
   }
   return want;
 }
@@ -2289,18 +2260,16 @@ function cameraDistance(want) {
 function updateCamera(dt) {
   if(riding()&&!scenicView){
     const station=lakeRail.stop;
-    const seated=trip.phase==='riding';
-    const full=trip.wide&&seated?1:0;
+    const full=trip.wide?1:0;
     trip.blend=reducedMotion.matches?full:THREE.MathUtils.damp(trip.blend,full,4.2,dt);
     const angle=trip.yaw+trip.blend*(camera.aspect<.8?1.22:.66);
-    const radius=seated?THREE.MathUtils.lerp(camera.aspect<.8?22:26,Math.min(128,121/Math.min(camera.aspect,1.64)),trip.blend):20;
+    const radius=THREE.MathUtils.lerp(camera.aspect<.8?22:26,Math.min(128,121/Math.min(camera.aspect,1.64)),trip.blend);
     _cUp.set(0,1,0).applyQuaternion(station.frame);
     camera.up.copy(_cUp);
     _cDir.set(-Math.cos(angle),0,-Math.sin(angle)).applyQuaternion(station.frame);
-    if(!seated)_cDir.set(-.68,0,.73).applyQuaternion(station.frame);
     const aim=lookGoal.copy(walker.position).addScaledVector(_cUp,2.95);
     aim.addScaledVector(fFwd(station.frame),-16*trip.blend);
-    camera.position.copy(aim).addScaledVector(_cDir,radius).addScaledVector(_cUp,seated?1.28+23*trip.blend:6.3);
+    camera.position.copy(aim).addScaledVector(_cDir,radius).addScaledVector(_cUp,1.28+23*trip.blend);
     camera.lookAt(aim);
     if(camera.fov!==48){camera.fov=48;camera.updateProjectionMatrix();}
     return;
@@ -2474,9 +2443,9 @@ function loop() {
   if(bench)measureFrame(time,raw);
   adjustResolution(raw);
   const paused = $('mask').classList.contains('on') || scenicView;
-  lakeRail?.update(paused?0:dt,focusPos(),scenicView,riding(),trip.phase==='boarding'||trip.phase==='leaving');
+  lakeRail?.update(paused?0:dt,focusPos(),scenicView,riding());
   if (!loading && !paused) {
-    if(riding())updatePassenger(dt);
+    if(riding())updatePassenger();
     else if (state.onBike) updatePlayer(dt);
     else updateFoot(dt);
   }
@@ -2489,18 +2458,19 @@ function loop() {
 
   const fp = focusPos();
   fUp(focusFrame(), _lpU);
-  const ridingSteps=trip.phase==='boarding'||trip.phase==='leaving';
   const shoreDistance=fp.distanceTo(railLookout);
   const dock=shoreDistance<55&&fp.distanceTo(stationMiddle)<30;
-  const terrain=dock||ridingSteps?'wood':beachRadius(fp)?'sand':paveDir(_lpU)?'paving':'grass';
+  const terrain=dock?'wood':beachRadius(fp)?'sand':paveDir(_lpU)?'paving':'grass';
   sound.update(dt,{
     throttle:state.motorLoad||0,braking:state.braking,
-    speed:ridingSteps?4.4:Math.abs(focusSpeed())/S,bike:state.onBike,air:foot.air,swimming:foot.swimming&&!state.onBike,
-    walking:ridingSteps||(!riding()&&!state.onBike),passenger:riding(),paused,terrain,
+    speed:Math.abs(focusSpeed())/S,bike:state.onBike,air:foot.air,swimming:foot.swimming&&!state.onBike,
+    walking:(!riding()&&!state.onBike),passenger:riding(),paused,terrain,
     lake:1-THREE.MathUtils.smoothstep(lakeMetric(fp),1,1.43),
     trainDistance:fp.distanceTo(lakeRail.stop.position),trainSpeed:lakeRail.stop.speed,trainPhase:lakeRail.stop.phase
   });
   horizonCull(focusFrame());
+  village?.update(camera,scenicView);
+  avenue?.update(camera,scenicView);
   streetDressing?.update(camera.position,scenicView,performance.now(),camera);
   sunnyStreets?.update(camera.position,scenicView,performance.now(),camera);
   _lpN.copy(YAXIS).addScaledVector(_lpU, -YAXIS.dot(_lpU));
@@ -2556,7 +2526,7 @@ function loop() {
 async function boot() {
   resize();
   const environmentReady=lightRig.load(fetchAsset).catch(error=>console.warn('Sky light unavailable',error));
-  const staticColliders=fetchAsset('./assets/japan/footprints-v5.bin').then(decodeFootprints).catch(()=>null);
+  const staticColliders=fetchAsset('./assets/japan/footprints-v6.bin').then(decodeFootprints).catch(()=>null);
   const c = await openCache();
   if (c) {
     const cached = await withTimeout(c.match('./assets/planet-city.fbx'), 6000, null);
@@ -2644,11 +2614,17 @@ async function boot() {
   // Replace every original building, including the old lakeside landmark.
   // Each shared variant has its entrance along +Z; offline placements rotate
   // that axis toward its street and leave one clear row of frontages.
-  const districts=JSON.parse(new TextDecoder().decode(buildingLayout));
+  const districts=reserveTown(JSON.parse(new TextDecoder().decode(buildingLayout)));
+  const [sourceBytes,sourceLayout,sourceAtlas,groundMap]=await Promise.all([
+    fetchAsset('./assets/japan/idyllic-cn-v1.bin'),fetchAsset('./assets/japan/idyllic-cn-v1.json'),
+    loadTex('./assets/japan/idyllic-atlas-cn-v1.webp'),loadTex('./assets/japan/idyllic-ground-v1.webp')
+  ]);
+  const library=decodeIdyllic(sourceBytes,JSON.parse(new TextDecoder().decode(sourceLayout)));
   const buildingStats = installJapanBuildings(city,
     decodeJapanAssets(buildingMeshes, JSON.parse(new TextDecoder().decode(buildingManifest))),
     japanMaterials(buildingAtlas, 'buildings'), districts.placements, IS_MOBILE);
   installBlocks(city,districts.blocks);
+  village=installIdyllic(city,library,sourceAtlas,groundMap,IS_MOBILE);
   if (DEBUG) console.info('Japan buildings:', JSON.stringify(buildingStats));
   installBuildingRoadLayout(city,JSON.parse(new TextDecoder().decode(roadsideProps)));
 
@@ -2691,15 +2667,13 @@ async function boot() {
   setProgress(0.59, '铺设草地与街道纹理…');
   const surfaces = await installSurfaceMaterials(city, renderer, loadTex);
   if (DEBUG) console.info('Surface textures:', surfaces);
-  const manholes = createManholes(scene, trafficLanes, await Promise.all(MANHOLE_TEXTURES.map(loadTex)), renderer);
-  if (DEBUG) console.info('Manholes:', manholes.count);
   setProgress(0.595, '布置招牌、店铺、庭院与架空线…');
   const [dressingBytes,dressingManifest,dressingLayout,dressingAtlas]=await Promise.all([
     fetchAsset('./assets/japan/props-v1.bin'),fetchAsset('./assets/japan/props-v1.json'),
-    fetchAsset('./assets/japan/dressing-layout-v4.json'),loadTex('./assets/japan/props-atlas-v1.png')
+    fetchAsset('./assets/japan/dressing-layout-v4.json'),loadTex('./assets/japan/props-atlas-cn-v1.webp')
   ]);
   const sunnyProps=decodeJapanAssets(dressingBytes,JSON.parse(new TextDecoder().decode(dressingManifest)));
-  sunnyStreets=installSunnyStreets(city,JSON.parse(new TextDecoder().decode(dressingLayout)),sunnyProps,{mobile:IS_MOBILE});
+  sunnyStreets=installSunnyStreets(city,clearFrontages(JSON.parse(new TextDecoder().decode(dressingLayout)),districts.placements),sunnyProps,{mobile:IS_MOBILE});
   streetDressing=installJapanDressing(city,sunnyProps,japanMaterials(dressingAtlas,'props'),sunnyStreets.layout,{mobile:IS_MOBILE});
   if(DEBUG)console.info('Japan street dressing:',JSON.stringify(streetDressing.stats));
   bakeGround(city);
@@ -2708,7 +2682,8 @@ async function boot() {
 
   setProgress(0.6, '计算碰撞地图…');
   bakeOcc(city,await staticColliders);
-  lakeRail=createLakeRail(scene,sunnyProps,japanMaterials(dressingAtlas,'train').material,collisionWorld,lakeside.root.userData.railReflection);
+  avenue=createAvenue(scene,trafficLanes,library,sourceAtlas,JSON.parse(new TextDecoder().decode(crosswalkSignals)),collisionWorld,districts.blocks,surfaces.iron);
+  lakeRail=createLakeRail(scene,sunnyProps,japanMaterials(dressingAtlas,'train').material,collisionWorld,lakeside.root.userData.railReflection,library,sourceAtlas);
   updateGardens=treeGardens(scene,city,up=>!paveDir(up)&&!blockedDir(up));
   setProgress(0.63, '种下雏菊和蒲公英…');
   const meadowField = scatterMeadow(city.getObjectByName('Planet'), (point, up) => {
@@ -2808,11 +2783,20 @@ async function boot() {
   outfitter=createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud,sound});
   syncHud();
   setProgress(0.93, '寻找街坊…');
-  const districtCode=new URLSearchParams(location.search).get('district')||'market';
+  const districtCode=new URLSearchParams(location.search).get('district')||'idyllic';
   const arrival=districts.blocks.find(block=>block.type===districtCode&&block.corridor===2)||districts.blocks.find(block=>block.type===districtCode);
-  const entrance=arrival&&blockPoint(arrival,arrival.entry,3);
-  const start=arrival&&frameFromDir(entrance.clone().normalize(),blockPoint(arrival,arrival.entry,45).sub(entrance));
-  state.q.copy(!DEBUG&&!SELFTEST&&start&&!blockedAt(start)&&dirClear(start,18,CFG.bikeRadius)?start:pickSpawn());
+  const flowerShop=districtCode==='flowers';
+  const entrance=arrival?blockPoint(arrival,arrival.entry,3):flowerShop?townPoint(124,258):townPoint(166,285);
+  const aim=arrival?blockPoint(arrival,arrival.entry,45):flowerShop?townPoint(119,249):townPoint(191,285);
+  const start=frameFromDir(entrance.clone().normalize(),aim.sub(entrance));
+  if(districtCode==='crossing'){
+    trafficLanes.sample({path:0,distance:454},new THREE.Vector3(),start);
+    turn(start,Math.PI/2);
+    advance(start,15.6);
+    turn(start,-Math.PI/2-.19);
+    cameraPitch=-.135;
+  }
+  state.q.copy(!DEBUG&&!SELFTEST&&!blockedAt(start)&&dirClear(start,flowerShop?8:15,CFG.bikeRadius)?start:pickSpawn());
   // Reproducible art review point; ordinary gameplay keeps its normal spawn.
   const reviewBuilding = new URLSearchParams(location.search).get('streetview');
   if (DEBUG && reviewBuilding) {
@@ -2875,6 +2859,14 @@ async function boot() {
     return false;
   };
   deliverySites=collectDeliverySites(city,{center:PLANET.C,project:projectDoorPoint,accept:doorstepClear});
+  for(const house of village.sites){
+    const facing=house.forward.clone().projectOnPlane(house.position.clone().normalize()).normalize();
+    for(const gap of [3.5,5,7]){
+      const position=projectDoorPoint(house.position.clone().addScaledVector(facing,gap));
+      const site={id:house.id,position,q:frameFromDir(position.clone().sub(PLANET.C).normalize(),facing)};
+      if(doorstepClear(site,facing,projectDoorPoint)){deliverySites.push(site);break;}
+    }
+  }
   if(deliverySites.length<4)throw new Error('未找到足够的安全街边站位');
   if(DEBUG)console.info('Doorstep sites:',JSON.stringify({count:deliverySites.length}));
   setProgress(0.96, '布置车流与街景…');

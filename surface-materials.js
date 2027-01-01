@@ -140,40 +140,36 @@ function wornPaintMaterial(wear) {
 }
 
 export async function installSurfaceMaterials(city, renderer, loadTexture) {
-  const kinds = ['grass-v2', 'asphalt', 'curb-v2'];
-  const textures = await Promise.all(kinds.map(async kind => {
-    const [base, detail] = await Promise.all(['base', 'detail'].map(channel =>
-      loadTexture(`./assets/surfaces/${kind}-${channel}-512.webp`)));
-    for (const texture of [base, detail]) {
-      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      texture.magFilter = THREE.LinearFilter;
-      texture.minFilter = THREE.LinearMipmapLinearFilter;
-      texture.generateMipmaps = true;
-      texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      texture.colorSpace = texture === base ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      texture.needsUpdate = true;
+  const kinds=['grass-v2','asphalt','edge','slab','iron'];
+  const textures=await Promise.all(kinds.map(async kind=>{
+    const imported=kind==='slab'||kind==='edge'||kind==='iron';
+    const [base,detail]=await Promise.all(['base','detail'].map(channel=>loadTexture(imported?
+      './assets/japan/idyllic-'+kind+(channel==='base'?'':'-normal')+'-v1.webp':
+      './assets/surfaces/'+kind+'-'+channel+'-512.webp')));
+    for(const texture of [base,detail]){
+      texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+      texture.minFilter=THREE.LinearMipmapLinearFilter;
+      texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+      texture.colorSpace=texture===base?THREE.SRGBColorSpace:THREE.NoColorSpace;
+      texture.needsUpdate=true;
     }
-    return { base, detail };
+    return {base,detail};
   }));
-  const [grass, asphalt, curb] = textures;
-  // Sidewalk set from tools/build-sidewalk-v3.ps1: staggered grey stone slabs
-  // and yellow guidance tiles whose bars run along the street.
-  const [slab, tactile] = await Promise.all(['slab-v3', 'tactile-v3'].map(async kind => {
-    const [base, detail] = await Promise.all([
-      loadTexture(`./assets/surfaces/${kind}-base-512.jpg`),
-      loadTexture(`./assets/surfaces/${kind}-normal-512.png`)]);
-    for (const texture of [base, detail]) {
-      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      texture.minFilter = THREE.LinearMipmapLinearFilter;
-      texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      texture.colorSpace = texture === base ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      texture.needsUpdate = true;
-    }
-    return { base, detail };
-  }));
-  // Baked sidewalk UVs: one u unit = 8 scene units along the street, one v unit
-  // = 6 across. One slab texture (4x4 slabs) spans 10x10, i.e. 2.5-unit slabs.
-  for (const texture of [slab.base, slab.detail]) texture.repeat.set(8 / 10, 6 / 10);
+  const [grass,asphalt,curb,slab,iron]=textures;
+  const paving=(name,textures,repeatX,repeatY,shift=0)=>{
+    const material=new THREE.MeshStandardMaterial({
+      name,map:textures.base,normalMap:textures.detail,
+      normalScale:new THREE.Vector2(.65,.65),roughness:.93,side:THREE.DoubleSide
+    });
+    material.onBeforeCompile=shader=>{
+      shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+        vec2 pavingUV=uv*vec2(${repeatX.toFixed(6)},${repeatY.toFixed(6)})+vec2(0.,${shift.toFixed(6)});
+        vMapUv=pavingUV;
+        vNormalMapUv=pavingUV;`);
+    };
+    material.customProgramCacheKey=()=>name+'-slab-v1';
+    return material;
+  };
   const nap = await loadTexture('./assets/surfaces/grass-nap-v1-512.webp');
   nap.wrapS = nap.wrapT = THREE.RepeatWrapping;
   nap.colorSpace = THREE.NoColorSpace;
@@ -186,55 +182,13 @@ export async function installSurfaceMaterials(city, renderer, loadTexture) {
   wear.minFilter = THREE.LinearMipmapLinearFilter;
   wear.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   wear.needsUpdate = true;
-  const granite = await loadTexture('./assets/surfaces/curb-granite-v1-512.png');
-  granite.wrapS = granite.wrapT = THREE.RepeatWrapping;
-  granite.colorSpace = THREE.NoColorSpace;
-  granite.minFilter = THREE.LinearMipmapLinearFilter;
-  granite.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  granite.needsUpdate = true;
-  const pavingMaterial = (name, textures, strength) => new THREE.MeshStandardMaterial({
-    name, map: textures.base, normalMap: textures.detail,
-    normalScale: new THREE.Vector2(strength, strength), color: 0xffffff,
-    roughness: .92, metalness: 0, side: THREE.DoubleSide
-  });
-  // Kerb stones: light speckled granite blocks with dark joints, like cut stone
-  // kerbs. Grain is projected in world space (2.5-unit tile); the baked curb UV
-  // u is an integer at every block boundary (~6 units), so joints and a slight
-  // per-block tone shift come from u alone and follow straights and corners.
-  const curbMaterial = (textures, granite) => {
-    const material = pavingMaterial('City_Curb', textures, .55);
-    material.map = null;
-    material.onBeforeCompile = shader => {
-      shader.uniforms.curbGranite = { value: granite };
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 curbUv; varying vec3 curbPosition;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\ncurbUv = uv; curbPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 curbUv; varying vec3 curbPosition; uniform sampler2D curbGranite;')
-        .replace('#include <map_fragment>', `#include <map_fragment>
-        vec3 cu = normalize(curbPosition);
-        vec3 cw = pow(abs(cu), vec3(4.0)); cw /= dot(cw, vec3(1.0));
-        vec3 cp = curbPosition / 7.0;
-        float grain = texture2D(curbGranite, cp.yz).r * cw.x + texture2D(curbGranite, cp.xz).r * cw.y + texture2D(curbGranite, cp.xy).r * cw.z;
-        float block = floor(curbUv.x);
-        float blockTone = .94 + .08 * fract(sin(block * 91.7) * 4375.85);
-        float jointDistance = min(fract(curbUv.x), 1.0 - fract(curbUv.x)) * 6.0;
-        float joint = smoothstep(.035, .085, jointDistance);
-        diffuseColor.rgb = vec3(mix(.16, .78, grain)) * vec3(.99, 1.0, 1.02) * blockTone;
-        diffuseColor.rgb *= mix(.42, 1.0, joint);`);
-    };
-    material.customProgramCacheKey = () => 'curb-granite-v1';
-    return material;
-  };
   const replacements = {
     City_Grass: surfaceMaterial('City_Grass', grass.base, grass.detail, { color: 0xffffff, period: 14, strength: .18, grass: true, nap }),
     City_Meadow: surfaceMaterial('City_Meadow', grass.base, grass.detail, { color: 0xffffff, period: 14, strength: .18, grass: true, nap }),
     City_Road: surfaceMaterial('City_Road', asphalt.base, asphalt.detail, { color: 0x93969e, period: 17, strength: .41 }),
-    City_Sidewalk: pavingMaterial('City_Sidewalk', slab, .9),
-    // Guidance bars, bevels and stone joints are texture/normal detail;
-    // all three surfaces stay in the same batched road mesh.
-    City_Tactile: pavingMaterial('City_Tactile', tactile, 1.0),
-    City_Curb: curbMaterial(curb, granite),
+    City_Sidewalk:paving('City_Sidewalk',slab,8/8.4,6/8.4),
+    City_Tactile:paving('City_SidewalkInlay',slab,2/8.4,2/8.4,3.2/8.4),
+    City_Curb:paving('City_Curb',curb,.63,.33),
     City_RoadLine: wornPaintMaterial(wear)
   };
   const counts = Object.fromEntries(Object.keys(replacements).map(name => [name, 0]));
@@ -249,5 +203,5 @@ export async function installSurfaceMaterials(city, renderer, loadTexture) {
     });
     mesh.material = single ? materials[0] : materials;
   });
-  return { grassAppearance: {base:grass.base,nap}, counts, textureCount: textures.length * 2 + 1, resolution: 512 };
+  return { grassAppearance: {base:grass.base,nap}, iron, counts, textureCount: textures.length * 2 + 2, resolution: 512 };
 }

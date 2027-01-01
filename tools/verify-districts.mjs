@@ -13,12 +13,14 @@ import {reduceSceneDensity} from '../scene-density.js';
 import {raiseGrassLevel} from '../grass-level.js';
 import {createTrafficLanes} from '../traffic-lanes.js';
 import {installBlocks,blockPoint,gardenLinks} from '../districts.js';
+import {decodeIdyllic,reserveTown,installIdyllic,clearFrontages,townPoint,townEntry} from '../idyllic-town.js';
 import {createCollisionWorld,footprintKey,decodeFootprints} from '../collision-world.js';
 import {deflateSync} from 'node:zlib';
 import {installJapanDressing} from '../japan-dressing.js';
+import {createAvenue} from '../avenue.js';
 const read=name=>JSON.parse(fs.readFileSync('assets/'+name));
 const {city,road,center}=loadCity(),plan=buildRoundedJunctions(road),onRoad=createRoadQuery(plan);
-const {blocks,placements}=read('japan/districts-v4.json');
+const {blocks,placements}=reserveTown(read('japan/districts-v4.json'));
 assert.equal(plan.corridors.length,15);
 assert.deepEqual(plan.mainPath,[4,0,3,5,9]);
 installRoadGeometry(city,decodeRoadGeometry(fs.readFileSync('assets/roads-rounded-v16.bin')));
@@ -28,11 +30,19 @@ createLakeside(city);
 reduceSceneDensity(city);
 installTestJapanBuildings(city,placements);
 installBlocks(city,blocks);
+const library=decodeIdyllic(fs.readFileSync('assets/japan/idyllic-cn-v1.bin'),read('japan/idyllic-cn-v1.json'));
+const village=installIdyllic(city,library,new T.Texture(),new T.Texture(),false);
+assert.equal(village.stats.objects,2295);
+assert.equal(village.stats.grass,1066);
+assert.equal(village.stats.buildings,44);
+assert.ok(city.getObjectByName('Roads_IdyllicMap').geometry.index.count>0);
+assert.ok(city.getObjectByName('Roads_IdyllicEntry').geometry.index.count>0);
+console.log(village.stats);
 raiseGrassLevel(city);
 const trees=withLeafCards(decodeAuthoredTree(fs.readFileSync(TREE_MESH_URL),JSON.parse(fs.readFileSync(TREE_META_URL))));
 const treeStats=installAuthoredTrees(city,trees);
 console.log(treeStats);
-const layout=read('japan/dressing-layout-v4.json');
+const layout=clearFrontages(read('japan/dressing-layout-v4.json'),placements);
 assert.ok(layout.placements.every(item=>!/^SM_(carton|entrance_fence|bucket|broom_stick)/.test(item.asset)));
 const dressing=installJapanDressing(city,loadTestJapan('props'),{material:new T.MeshLambertMaterial()},layout);
 const rocks=[];
@@ -40,10 +50,21 @@ city.traverse(mesh=>{if(/^Rock_/.test(mesh.name))rocks.push(mesh);});
 for(const rock of rocks)rock.removeFromParent();
 const world=createCollisionWorld(city,center);
 const lanes=createTrafficLanes(read('traffic-lanes-v1.json'),center);
+const avenue=createAvenue(new T.Scene(),lanes,library,new T.Texture(),read('crosswalk-signals-v1.json'),world,blocks);
+assert.equal(avenue.stats.Avenue_SM_trafficlight_pole,plan.crosswalks.length*2);
+assert.ok(avenue.stats.Avenue_SM_manhole>0&&avenue.stats.Avenue_SM_leaves_ground>0);
+console.log('Avenue',avenue.stats);
 const point=new T.Vector3(),rotation=new T.Quaternion(),issues=new Set();
 let samples=0,walk=0,alleys=0;
 function check(location,radius,area){
   for(const name of world.explain(location.sub(center).normalize(),radius))issues.add(area+' '+name);
+}
+for(const [east,south,end] of [[166,285,185],[68,287,96],[138,259,161]]){
+  for(let coord=east;coord<=end;coord+=.5)check(townPoint(coord,south),2.1,'town-street');
+}
+check(townPoint(124,258),2.1,'flower-shop');
+for(let east=57;east<=69;east+=.5)for(const offset of [-2,0,2]){
+  check(townPoint(east,townEntry.center+offset),2.1,'town-entry');
 }
 for(const path of lanes.paths){
   for(let distance=0;distance<path.length;distance+=3){
@@ -93,11 +114,11 @@ assert.equal(issues.size,0);
 if(process.argv.includes('--bake')){
   const objects=new Map();
   city.traverse(mesh=>objects.set(mesh.name,mesh));
-  const fixed=world.shapes.filter(shape=>/^(Bld_Japan_|Street_JapanCollider_|Tree_)/.test(shape.name));
+  const fixed=world.shapes.filter(shape=>/^(Bld_Japan_|Street_JapanCollider_|Street_Idyllic_|Tree_)/.test(shape.name));
   const rows=fixed.map(shape=>[footprintKey(objects.get(shape.name)),{...shape,mask:Array.from(shape.mask)}]);
   const packed=deflateSync(JSON.stringify(rows));
   const decoded=decodeFootprints(packed);
   for(const [key,shape] of rows)assert.deepEqual(Array.from(decoded.get(key).mask),shape.mask);
-  fs.writeFileSync('assets/japan/footprints-v5.bin',packed);
+  fs.writeFileSync('assets/japan/footprints-v6.bin',packed);
   console.log('Checked footprints',rows.length,packed.length);
 }

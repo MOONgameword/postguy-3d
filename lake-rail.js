@@ -1,12 +1,11 @@
 import * as T from 'three';
-import {coachKit} from './rail-coach.js';
+import {coachKit} from './rail-coach.js?v=town5';
 import {poleSockets} from './pole-sockets.js';
 import {lakePoint,LAKE_WATER} from './lakeside.js?v=shore3';
 
-export function createLakeRail(scene,variants,material,collision,reflections){
+export function createLakeRail(scene,variants,material,collision,reflections,library,atlas){
   const asset=name=>variants.find(item=>item.name===name).near;
   const rail=asset('SM_railway_train');
-  const carriage=asset('SM_train_japan_01_windows');
   const root=new T.Group();
   root.name='LakeRail';
   scene.add(root);
@@ -21,7 +20,7 @@ export function createLakeRail(scene,variants,material,collision,reflections){
   const scale=2.16;
   const count=Math.round(length/(5.29*scale));
   const tracks=new T.InstancedMesh(rail,material,count);
-  const coaches=coachKit(carriage,material);
+  const coaches=coachKit(library,atlas);
   const train=coaches.train;
   const joints=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({color:0x39333b}),2);
   joints.frustumCulled=false;
@@ -126,7 +125,7 @@ export function createLakeRail(scene,variants,material,collision,reflections){
   function depart(){
     if(stop.phase==='open')stop.timer=Math.min(stop.timer,2.5);
   }
-  function update(delta,focus,overview,passenger=false,boarding=false){
+  function update(delta,focus,overview,passenger=false){
     root.visible=overview||middle.distanceToSquared(focus)<480*480||passenger;
     const remaining=length-stop.distance;
     if(stop.phase==='running'){
@@ -140,7 +139,7 @@ export function createLakeRail(scene,variants,material,collision,reflections){
       stop.door=Math.min(1,stop.door+delta*1.12);
       if(stop.door>=1){stop.phase='open';stop.timer=passenger?5:12;}
     }else if(stop.phase==='open'){
-      if(!boarding)stop.timer-=delta;
+      stop.timer-=delta;
       if(stop.timer<=0)stop.phase='closing';
     }else{
       stop.door=Math.max(0,stop.door-delta*1.12);
@@ -151,11 +150,10 @@ export function createLakeRail(scene,variants,material,collision,reflections){
     board.visible=stop.door>.05;
     reflections.enabled.value=(!overview&&root.visible)?1:0;
     if(!root.visible)return;
-    const opening=T.MathUtils.smoothstep(stop.door,0,1);
     for(let index=0;index<3;index++){
       locate(stop.distance+(1-index)*25.25);
       const matrix=pose(.41,scale,scale,scale);
-      coaches.place(index,matrix,opening);
+      coaches.place(index,matrix);
       if(index===1){
         frame.copy(rotation);
         position.copy(point).addScaledVector(up,1.22*scale);
