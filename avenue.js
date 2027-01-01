@@ -1,11 +1,10 @@
 import * as T from 'three';
-import {sourceMaterial,inTown,townPoint,townEntry} from './idyllic-town.js?v=uniform1';
+import {sourceMaterial,inTown,onTownExit} from './idyllic-town.js?v=exits1';
 import {blockPoint} from './districts.js';
 
 export function createAvenue(scene,lanes,library,atlas,crossings,collision,blocks,iron){
   const shared=sourceMaterial(atlas);
   const entries=blocks.map(block=>blockPoint(block,block.entry,0));
-  entries.push(townPoint(townEntry.from,townEntry.center));
   const batches=new Map(),poles=[];
   const normal=new T.Vector3(0,1,0),localX=new T.Vector3(1,0,0);
   const lenses=new T.SphereGeometry(.106,12,8);
@@ -61,7 +60,7 @@ export function createAvenue(scene,lanes,library,atlas,crossings,collision,block
       put('SM_drain_street',sample(lane,distance,edge-1,601.978),orientation.clone().multiply(new T.Quaternion().setFromAxisAngle(normal,Math.PI/2)),new T.Vector3(3.15,1.8,3.15),108);
       if(lane.half===35){
         const location=sample(lane,distance+5,edge+12.8,602.87);
-        if(!inTown(location,4)&&!collision.blocked(location.clone().normalize(),2.7)&&
+        if(!inTown(location,4)&&!onTownExit(location,7)&&!collision.blocked(location.clone().normalize(),2.7)&&
           !entries.some(point=>point.distanceToSquared(location)<15**2)&&!poles.some(pole=>pole.distanceToSquared(location)<100)){
           const blossom=Math.floor(distance/48+lane.id)%3!==1;
           put(blossom?'SM_tree_cherry_02':'SM_tree_tall_02',location,orientation,blossom?2.78:2.55,193);

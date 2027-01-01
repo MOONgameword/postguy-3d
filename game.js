@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createOutfitter } from './outfitter.js?v=resort1';
-import {beachGarden,resortPoint} from './resort.js?v=uniform1';
+import {beachGarden,resortPoint} from './resort.js?v=exits1';
 import {surfaceCulling} from './surface-culling.js?v=bay1';
 import {cityFromAnchors} from './city-anchors.js?v=bay1';
 import { createSoundscape } from './soundscape.js?v=resort1';
@@ -11,8 +11,8 @@ import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=bay1';
 import { daylight } from './daylight.js?v=rail5';
-import { createLakeRail } from './lake-rail.js?v=uniform1';
-import { decodeIdyllic, reserveTown, clearFrontages, installIdyllic, townPoint, inTown } from './idyllic-town.js?v=uniform1';
+import { createLakeRail } from './lake-rail.js?v=exits1';
+import { decodeIdyllic, reserveTown, clearFrontages, installIdyllic, townPoint, inTown, onTownExit } from './idyllic-town.js?v=exits1';
 import { installBlocks,blockPoint,plantCourts } from './districts.js?v=rail4';
 import { neighborhood, sidewalkRoutes } from './neighbors.js?v=shore1';
 import { installSunnyStreets } from './sunny-streets.js?v=cn1';
@@ -29,10 +29,10 @@ import { collectDeliverySites, createDeliveryPicker } from './delivery-sites.js?
 import { updateTaskMarker } from './task-markers.js?v=petal1';
 import { navigationAxes, navigationOffset, distanceArrowRotation, renderHeadingMap } from './navigation-indicators.js?v=20261123-nav-direction-v2';
 import { installSurfaceMaterials } from './surface-materials.js?v=town5';
-import { createAvenue } from './avenue.js?v=uniform1';
-import { installFootbridges, createFootbridgeWalk, FOOTBRIDGE_URL } from './footbridges.js?v=20261021-ramp-v3';
+import { createAvenue } from './avenue.js?v=exits1';
+import { installFootbridges, createFootbridgeWalk, FOOTBRIDGE_URL } from './footbridges.js?v=exits1';
 import { installSoftTerrain, smoothTerrainNormals } from './soft-terrain.js?v=20260929-11';
-import { scatterMeadow, createMeadowPlants, createGrassCards, treeGardens, GRASS_TEXTURE_URL } from './meadow-plants.js?v=bay1';
+import { scatterMeadow, createMeadowPlants, createGrassCards, treeGardens, GRASS_TEXTURE_URL } from './meadow-plants.js?v=exits1';
 import { decodeJapanAssets, japanMaterials, installJapanBuildings } from './japan-assets.js?v=20261026-canopy-v1';
 import { decodeAuthoredTree, withLeafCards, installAuthoredTrees, TREE_LEAF_MASK_URL,
   TREE_MESH_URL, TREE_META_URL, TREE_BARK_URL, TREE_DETAIL_URL } from './authored-trees.js?v=fbx1';
@@ -373,7 +373,7 @@ function placeParked(n) {
     turn(back, Math.PI);
     if (!dirClear(q, 3.4 * S, 1.1 * S) || !dirClear(back, 3.4 * S, 1.1 * S)) continue;
     framePos(q, 0, pos);
-    if (placed.some(p => p.distanceTo(pos) < 6 * S)) continue;
+    if (onTownExit(pos,7)||placed.some(p => p.distanceTo(pos) < 6 * S)) continue;
     placed.push(pos.clone());
     const g = carGeo().clone();
     g.applyMatrix4(frameMatrix(q, 0, m));
@@ -2504,7 +2504,7 @@ function loop() {
 async function boot() {
   resize();
   const environmentReady=lightRig.load(fetchAsset).catch(error=>console.warn('Sky light unavailable',error));
-  const staticColliders=fetchAsset('./assets/japan/footprints-v9.bin').then(decodeFootprints).catch(()=>null);
+  const staticColliders=fetchAsset('./assets/japan/footprints-v10.bin').then(decodeFootprints).catch(()=>null);
   const c = await openCache();
   if (c) {
     const cached = await withTimeout(c.match('./assets/city-anchors-v1.bin'), 6000, null);
@@ -2655,7 +2655,6 @@ async function boot() {
   updateGardens=treeGardens(scene,city,up=>!paveDir(up)&&!blockedDir(up));
   setProgress(0.63, '种下雏菊和蒲公英…');
   const meadowField = scatterMeadow(city.getObjectByName('Planet'), (point, up) => {
-    if(inTown(point,-1))return false;
     const cell = cellOf(up, GRID.ow, GRID.oh), x = cell % GRID.ow, y = Math.floor(cell / GRID.ow);
     // Leave a full raster-cell margin around pavement and solid footprints.
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -2768,6 +2767,12 @@ async function boot() {
   const entrance=arrival?blockPoint(arrival,arrival.entry,3):flowerShop?townPoint(124,258):townPoint(166,285);
   const aim=arrival?blockPoint(arrival,arrival.entry,45):flowerShop?townPoint(119,249):townPoint(191,285);
   const start=frameFromDir(entrance.clone().normalize(),aim.sub(entrance));
+  if(districtCode==='exit'||districtCode==='meadow'){
+    const meadow=districtCode==='meadow';
+    const here=meadow?townPoint(97,229):townPoint(120,258.6);
+    const toward=meadow?townPoint(100,210):townPoint(68,258.6);
+    start.copy(frameFromDir(here.clone().normalize(),toward.sub(here)));
+  }
   if(districtCode==='villas'){
     const plaza=townPoint(78,286);
     start.copy(frameFromDir(plaza.clone().normalize(),townPoint(93,277).sub(plaza)));

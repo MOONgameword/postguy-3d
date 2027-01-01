@@ -235,7 +235,7 @@ export function installFootbridges(city, source, lanes, { corridors, makeMateria
     const pair = lanes.lanes.filter(l => l.corridor === corridor && l.half === 18);
     if (pair.length < 2) continue;
     const [a, b] = pair;
-    const k = a.points.length >> 1;
+    const k = Math.floor(a.points.length * (corridor === 0 ? .4 : .5));
     const pa = a.points[k];
     let best = b.points[0];
     for (const q of b.points) if (q.distanceToSquared(pa) < best.distanceToSquared(pa)) best = q;

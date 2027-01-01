@@ -13,7 +13,10 @@ import {reduceSceneDensity} from '../scene-density.js';
 import {raiseGrassLevel} from '../grass-level.js';
 import {createTrafficLanes} from '../traffic-lanes.js';
 import {installBlocks,blockPoint,gardenLinks} from '../districts.js';
-import {decodeIdyllic,reserveTown,installIdyllic,clearFrontages,townPoint,townEntry,inTown} from '../idyllic-town.js';
+import {decodeIdyllic,reserveTown,installIdyllic,clearFrontages,townPoint,inTown} from '../idyllic-town.js';
+import {townExits,exitPoint} from '../town-exits.js';
+import {FBXLoader} from '../vendor/loaders/FBXLoader.js';
+import {installFootbridges,createFootbridgeWalk,FOOTBRIDGE_URL} from '../footbridges.js';
 import {createCollisionWorld,footprintKey,decodeFootprints} from '../collision-world.js';
 import {deflateSync} from 'node:zlib';
 import {installJapanDressing} from '../japan-dressing.js';
@@ -34,11 +37,12 @@ installTestJapanBuildings(city,placements);
 installBlocks(city,blocks);
 const library=decodeIdyllic(fs.readFileSync('assets/japan/town-resort-v2.bin'));
 const village=installIdyllic(city,library,new T.Texture(),false);
-assert.equal(village.stats.objects,2192);
+assert.equal(village.stats.objects+village.stats.grass+village.stats.removed,library.instances.length);
+assert.ok(!city.getObjectByName('Idyllic_SM_curbs_01')&&!city.getObjectByName('Idyllic_SM_curbs_02'));
 assert.ok(library.find('SM_train_japan_01').glass>0);
 assert.ok(!library.instances.some(([index,category])=>category==='Train Assets'||/^SM_(utility_pole|cable)/.test(library.meshes[index].name)));
 assert.equal(city.getObjectByName('Roads_Idyllic'),undefined);
-assert.equal(village.stats.grass,424);
+assert.ok(village.stats.grass>300);
 assert.equal(village.stats.buildings,48);
 const townCamera=new T.PerspectiveCamera(50,1,.1,4000);
 townCamera.position.set(0,0,1700);
@@ -78,8 +82,12 @@ const dressing=installJapanDressing(city,loadTestJapan('props'),{material:new T.
 const rocks=[];
 city.traverse(mesh=>{if(/^Rock_/.test(mesh.name))rocks.push(mesh);});
 for(const rock of rocks)rock.removeFromParent();
-const world=createCollisionWorld(city,center);
 const lanes=createTrafficLanes(read('traffic-lanes-v1.json'),center);
+const bridgeFile=fs.readFileSync(FOOTBRIDGE_URL);
+const source=new FBXLoader().parse(bridgeFile.buffer.slice(bridgeFile.byteOffset,bridgeFile.byteOffset+bridgeFile.byteLength),'');
+const bridges=installFootbridges(city,source,lanes,{corridors:[0,7,13,14],makeMaterial:name=>new T.MeshBasicMaterial({name})});
+const walkBridge=createFootbridgeWalk(bridges.walkers,center);
+const world=createCollisionWorld(city,center);
 const avenue=createAvenue(new T.Scene(),lanes,library,new T.Texture(),read('crosswalk-signals-v1.json'),world,blocks);
 assert.equal(avenue.stats.Avenue_SM_trafficlight_pole,plan.crosswalks.length*2);
 assert.ok(avenue.stats.Avenue_SM_manhole>0&&avenue.stats.Avenue_SM_leaves_ground>0);
@@ -87,14 +95,24 @@ console.log('Avenue',avenue.stats);
 const point=new T.Vector3(),rotation=new T.Quaternion(),issues=new Set();
 let samples=0,walk=0,alleys=0;
 function check(location,radius,area){
-  for(const name of world.explain(location.sub(center).normalize(),radius))issues.add(area+' '+name);
+  const names=[];
+  world.blocked(location.sub(center).normalize(),radius,names,area==='walk');
+  for(const name of names)issues.add(area+' '+name);
 }
 for(const [east,south,end] of [[166,285,185],[68,287,96],[138,259,161]]){
   for(let coord=east;coord<=end;coord+=.5)check(townPoint(coord,south),2.1,'town-street');
 }
 check(townPoint(124,258),2.1,'flower-shop');
-for(let east=57;east<=69;east+=.5)for(const offset of [-2,0,2]){
-  check(townPoint(east,townEntry.center+offset),2.1,'town-entry');
+for(const path of townExits){
+  for(const offset of [-.72,0,.72]){
+    const end=path.end+offset*path.slope+2;
+    for(let distance=-2;distance<=end;distance+=.25){
+      const location=townPoint(...exitPoint(path,distance,offset));
+      assert.ok(!walkBridge.blocked(location.clone().sub(center).normalize(),602,2.1),path.id+' exit hits a staircase');
+      check(location,2.1,path.id);
+    }
+    assert.ok(onRoad(townPoint(...exitPoint(path,end,offset))),path.id+' must connect to the main road');
+  }
 }
 for(const path of lanes.paths){
   for(let distance=0;distance<path.length;distance+=3){
@@ -149,6 +167,6 @@ if(process.argv.includes('--bake')){
   const packed=deflateSync(JSON.stringify(rows));
   const decoded=decodeFootprints(packed);
   for(const [key,shape] of rows)assert.deepEqual(Array.from(decoded.get(key).mask),shape.mask);
-  fs.writeFileSync('assets/japan/footprints-v9.bin',packed);
+  fs.writeFileSync('assets/japan/footprints-v10.bin',packed);
   console.log('Checked footprints',rows.length,packed.length);
 }

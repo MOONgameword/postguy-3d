@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {unzlibSync} from './vendor/libs/fflate.module.js';
 import {blockPoint} from './districts.js';
+import {clearLane,exitZone,installExits} from './town-exits.js?v=exits1';
 
 const site=new T.Quaternion(-.008302741623098226,.746835080417883,.29146836259881154,.5976743433866996);
 const inverse=site.clone().invert();
@@ -9,7 +10,12 @@ const centerEast=146,centerSouth=254.5;
 const margin=new T.Vector3();
 const up=new T.Vector3(0,1,0);
 const axes=new T.Matrix4().makeRotationY(-Math.PI/2);
-export const townEntry={from:58.9,to:67.95,center:287.33,width:7.96};
+export function onTownExit(point,pad=0){
+  margin.copy(point).applyQuaternion(inverse);
+  if(margin.y<=0)return false;
+  margin.multiplyScalar(2*level/((margin.length()+margin.y)*scale));
+  return exitZone(centerEast-margin.z,centerSouth-margin.x,pad/scale);
+}
 
 function townLocal(east,south,height=0){
   const north=(centerSouth-south)*scale,west=(centerEast-east)*scale;
@@ -83,11 +89,15 @@ export function clearFrontages(layout,placements){
   const mapping=[];
   layout.placements=layout.placements.filter((item,index)=>{
     if(item.anchor&&!retained.has(item.anchor))return false;
-    if(!item.anchor&&item.category!=='power'&&inTown(new T.Vector3(...item.position),.3))return false;
+    const position=new T.Vector3(...item.position);
+    if(onTownExit(position,3))return false;
+    if(!item.anchor&&item.category!=='power'&&inTown(position,.3))return false;
     mapping.push(index);
     return true;
   });
   const adjusted=new Map(mapping.map((old,index)=>[old,index]));
+  layout.wires=layout.wires.filter(wire=>wire.kind==='span'?wire.poles.every(index=>adjusted.has(index)):adjusted.has(wire.pole));
+  layout.poleConnections=layout.poleConnections.filter(pole=>adjusted.has(pole.placement));
   for(const wire of layout.wires){
     if(wire.kind==='span')wire.poles=wire.poles.map(index=>adjusted.get(index));
     else wire.pole=adjusted.get(wire.pole);
@@ -196,31 +206,14 @@ export function sourceMaterial(atlas,{curved=false,depth=false,train=false}={}){
 }
 
 function townEntryPath(city){
-  const inverseCity=city.matrixWorld.clone().invert();
   const terrain=city.getObjectByName('Planet');
   const positions=terrain.geometry.attributes.position,inverseTerrain=terrain.matrixWorld.clone().invert();
   const point=new T.Vector3();
   for(let index=0;index<positions.count;index++){
     point.fromBufferAttribute(positions,index).applyMatrix4(terrain.matrixWorld);
-    if(inTown(point,5))point.setLength(601.43).applyMatrix4(inverseTerrain).toArray(positions.array,index*3);
+    if(inTown(point,5)||onTownExit(point,5))point.setLength(601.43).applyMatrix4(inverseTerrain).toArray(positions.array,index*3);
   }
-  const {from,to,center,width}=townEntry;
-  const paving=new T.BoxGeometry(1,1,1,4,1,6);
-  paving.clearGroups();
-  const {position,uv:tiles}=paving.attributes;
-  for(let index=0;index<position.count;index++){
-    const south=center-position.getZ(index)*width;
-    const east=T.MathUtils.lerp(from-.5*(south-center),to,position.getX(index)+.5);
-    const height=position.getY(index)>0 ? .126-.013*(to-east)/(to-from) : -1.4;
-    const point=townPoint(east,south,height).applyMatrix4(inverseCity);
-    position.setXYZ(index,point.x,point.y,point.z);
-    tiles.setXY(index,tiles.getX(index)*(to-from)*scale/8,tiles.getY(index)*width*scale/6);
-  }
-  paving.computeVertexNormals();
-  const path=new T.Mesh(paving,new T.MeshStandardMaterial({name:'City_Sidewalk',side:T.DoubleSide}));
-  path.name='Roads_IdyllicEntry';
-  path.receiveShadow=true;
-  city.add(path);
+  installExits(city,townPoint);
 }
 
 function projectObstacle(city,mesh,matrix,index,proxy){
@@ -256,7 +249,9 @@ export function installIdyllic(city,library,atlas,mobile){
   city.updateMatrixWorld(true);
   const clear=[];
   city.traverse(obj=>{
-    if(obj.isMesh&&/^Tree_/.test(obj.name)&&inTown(obj.getWorldPosition(new T.Vector3()),4))clear.push(obj);
+    if(!obj.isMesh||!/^Tree_/.test(obj.name))return;
+    const point=obj.getWorldPosition(new T.Vector3());
+    if(inTown(point,4)||onTownExit(point,7))clear.push(obj);
   });
   for(const obj of clear)obj.removeFromParent();
   townEntryPath(city);
@@ -269,15 +264,21 @@ export function installIdyllic(city,library,atlas,mobile){
   const paving=sourceMaterial(atlas,{curved:true}),pavingDepth=sourceMaterial(atlas,{curved:true,depth:true});
   const buildings=buildingFrames(library);
   const proxy=new T.MeshBasicMaterial(),groups=new Map();
-  const stats={objects:0,grass:0,buildings:0,obstacles:0,draws:0,visible:0};
+  const stats={objects:0,grass:0,buildings:0,obstacles:0,draws:0,visible:0,removed:0};
   const roads=[],roadFaces=[],paths=[],pathFaces=[],inverseCity=city.matrixWorld.clone().invert(),worldPoint=new T.Vector3();
   const sites=[];
   for(const [index,[id,collection,values]] of library.instances.entries()){
     const record=library.meshes[id],name=record.name;
-    if(name==='TerrainGrass')stats.grass++;else stats.objects++;
     const matrix=new T.Matrix4().set(...values,0,0,0,1);
-    if(!groups.has(id))groups.set(id,[]);
     const center=record.geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(matrix);
+    if(name==='SM_sidewalk_thin_long'&&center.x< -222&&center.z>250&&center.z<253){
+      matrix.scale(new T.Vector3(.62,1,1));
+      matrix.elements[14]+=3.8;
+      center.z+=3.8;
+    }
+    if(clearLane(name,center)){stats.removed++;continue;}
+    if(name==='TerrainGrass')stats.grass++;else stats.objects++;
+    if(!groups.has(id))groups.set(id,[]);
     const pavement=name.startsWith('SM_sidewalk')||name.startsWith('SM_curbs');
     if(pavement||name==='SM_street'||name==='SM_asphalt_circle'){
       const vertices=pavement?paths:roads;

@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {lakePoint,lakePolar,lakeMetric,lakeBedRadius} from './lakeside.js?v=bay1';
-import {sourceMaterial} from './idyllic-town.js?v=uniform1';
+import {sourceMaterial} from './idyllic-town.js?v=exits1';
 
 export function resortPoint(angle,ring){
   return lakePoint(...lakePolar(angle,ring),lakeBedRadius(ring)+.14);

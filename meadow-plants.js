@@ -83,12 +83,12 @@ const smooth = (a, b, x) => T.MathUtils.smoothstep(x, a, b);
 // Keep only positions; a fixed-size set of GPU instances draws the nearby region.
 export function scatterMeadow(planet,allowed=()=>true){
   planet.updateWorldMatrix(true,false);
-  const geometry=planet.geometry,vertices=geometry.attributes.position;
+  const geometry=planet.geometry,vertices=geometry.attributes.position,terrainIndex=geometry.index;
   const world=planet.matrixWorld.clone(),bins=new Map();
   const first=new T.Vector3(),second=new T.Vector3(),third=new T.Vector3();
   const delta=new T.Vector3(),normal=new T.Vector3(),point=new T.Vector3(),up=new T.Vector3();
-  const read=(target,index)=>target.fromBufferAttribute(vertices,geometry.index?geometry.index.getX(index):index).applyMatrix4(world);
-  for(let index=0;index<(geometry.index?.count??vertices.count);index+=3){
+  const read=(target,index)=>target.fromBufferAttribute(vertices,terrainIndex?terrainIndex.getX(index):index).applyMatrix4(world);
+  for(let index=0;index<(terrainIndex?.count??vertices.count);index+=3){
     read(first,index);read(second,index+1);read(third,index+2);
     point.copy(first).add(second).add(third).multiplyScalar(1/3);
     const col=Math.floor(point.x/CELL),row=Math.floor(point.y/CELL),layer=Math.floor(point.z/CELL);
@@ -161,6 +161,7 @@ function shrubCards(){
 }
 
 function meadowAtlas(){
+  if(typeof document==='undefined')return null;
   const canvas=document.createElement('canvas');
   canvas.width=768;canvas.height=128;
   const brush=canvas.getContext('2d');
