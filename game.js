@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createOutfitter } from './outfitter.js?v=resort1';
-import {beachGarden,resortPoint} from './resort.js?v=resort1';
+import {beachGarden,resortPoint} from './resort.js?v=uniform1';
 import {surfaceCulling} from './surface-culling.js?v=bay1';
 import {cityFromAnchors} from './city-anchors.js?v=bay1';
 import { createSoundscape } from './soundscape.js?v=resort1';
@@ -11,8 +11,8 @@ import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=bay1';
 import { daylight } from './daylight.js?v=rail5';
-import { createLakeRail } from './lake-rail.js?v=resort1';
-import { decodeIdyllic, reserveTown, clearFrontages, installIdyllic, townPoint, inTown } from './idyllic-town.js?v=resort1';
+import { createLakeRail } from './lake-rail.js?v=uniform1';
+import { decodeIdyllic, reserveTown, clearFrontages, installIdyllic, townPoint, inTown } from './idyllic-town.js?v=uniform1';
 import { installBlocks,blockPoint,plantCourts } from './districts.js?v=rail4';
 import { neighborhood, sidewalkRoutes } from './neighbors.js?v=shore1';
 import { installSunnyStreets } from './sunny-streets.js?v=cn1';
@@ -29,7 +29,7 @@ import { collectDeliverySites, createDeliveryPicker } from './delivery-sites.js?
 import { updateTaskMarker } from './task-markers.js?v=petal1';
 import { navigationAxes, navigationOffset, distanceArrowRotation, renderHeadingMap } from './navigation-indicators.js?v=20261123-nav-direction-v2';
 import { installSurfaceMaterials } from './surface-materials.js?v=town5';
-import { createAvenue } from './avenue.js?v=resort1';
+import { createAvenue } from './avenue.js?v=uniform1';
 import { installFootbridges, createFootbridgeWalk, FOOTBRIDGE_URL } from './footbridges.js?v=20261021-ramp-v3';
 import { installSoftTerrain, smoothTerrainNormals } from './soft-terrain.js?v=20260929-11';
 import { scatterMeadow, createMeadowPlants, createGrassCards, treeGardens, GRASS_TEXTURE_URL } from './meadow-plants.js?v=bay1';
@@ -2504,7 +2504,7 @@ function loop() {
 async function boot() {
   resize();
   const environmentReady=lightRig.load(fetchAsset).catch(error=>console.warn('Sky light unavailable',error));
-  const staticColliders=fetchAsset('./assets/japan/footprints-v8.bin').then(decodeFootprints).catch(()=>null);
+  const staticColliders=fetchAsset('./assets/japan/footprints-v9.bin').then(decodeFootprints).catch(()=>null);
   const c = await openCache();
   if (c) {
     const cached = await withTimeout(c.match('./assets/city-anchors-v1.bin'), 6000, null);
@@ -2584,7 +2584,7 @@ async function boot() {
   // that axis toward its street and leave one clear row of frontages.
   const districts=reserveTown(JSON.parse(new TextDecoder().decode(buildingLayout)));
   const [sourceBytes,sourceAtlas]=await Promise.all([
-    withRetry('./assets/japan/town-resort-v1.bin',()=>fetchAsset('./assets/japan/town-resort-v1.bin')),loadTex('./assets/japan/town-resort-v1.webp')
+    withRetry('./assets/japan/town-resort-v2.bin',()=>fetchAsset('./assets/japan/town-resort-v2.bin')),loadTex('./assets/japan/town-resort-v1.webp')
   ]);
   const library=decodeIdyllic(sourceBytes);
   const buildingStats = installJapanBuildings(city,

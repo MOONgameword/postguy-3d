@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {sourceMaterial} from './idyllic-town.js?v=resort1';
+import {sourceMaterial} from './idyllic-town.js?v=uniform1';
 
 export function coachKit(library,atlas){
   const record=library.find('SM_train_japan_01');

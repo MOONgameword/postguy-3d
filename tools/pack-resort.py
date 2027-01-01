@@ -56,21 +56,21 @@ for name in info['models']:
     meshes.append(dict(name='Resort_'+name,vertices=count,count=len(indices),glass=0,low=low.tolist(),step=step.tolist()))
 
 placements=library['instances']
-def place(model,category,east,south,angle=0,width=1,height=1,depth=1,base=0):
+def place(model,category,east,south,angle=0,scale=1,base=0):
     cosine,sine=np.cos(angle),np.sin(angle)
-    matrix=[cosine*width,0,sine*depth,-east,0,height,0,base,-sine*width,0,cosine*depth,south]
+    matrix=[cosine*scale,0,sine*scale,-east,0,scale,0,base,-sine*scale,0,cosine*scale,south]
     index=next(i for i,mesh in enumerate(meshes) if mesh['name']==model)
     placements.append([index,category,matrix])
 
 for number,east,south,angle in [(1,75,277.6,0),(2,86,275.51,np.pi/2),(3,98.6,275.45,0),(4,95,299.45,np.pi)]:
-    place('Resort_Villa_'+str(number),'buildings',east,south,angle,1.11,1,1.11,-.03)
+    place('Resort_Villa_'+str(number),'buildings',east,south,angle,1.11,-.03)
 for east in (78,98):
-    place('SM_sidewalk_thin_long','Modular',east,281.2,0,1,1,1)
-place('SM_sidewalk_thin_long','Modular',97,293.8,np.pi,1,1,1)
+    place('SM_sidewalk_thin_long','Modular',east,281.2)
+place('SM_sidewalk_thin_long','Modular',97,293.8,np.pi)
 for index,(east,south) in enumerate([(69.8,279),(80.2,279),(92.2,279),(105,279),(87.3,296),(102.4,296)]):
-    place('Resort_Palm_'+str(1+index%5),'Nature',east,south,index*1.73,.95,.89,.95,-.11)
+    place('Resort_Palm_'+str(1+index%5),'Nature',east,south,index*1.73,.95,-.11)
     for side in (-1,1):
-        place('Resort_Bush_'+str(1+(index+side)%3),'Nature',east+side*.88,south+.22,index+side,.75,.67,.68,-.1)
+        place('Resort_Bush_'+str(1+(index+side)%3),'Nature',east+side*.88,south+.22,index+side,.7,-.1)
 
 geometry=b"".join(chunks)
 offset=0
@@ -114,5 +114,5 @@ for instance,pixels in grass:
 library['instances']=kept
 metadata=json.dumps(library,separators=(',',':')).encode()
 archive=zlib.compress(len(metadata).to_bytes(4,'little')+metadata+geometry,9)
-(assets/'town-resort-v1.bin').write_bytes(archive)
+(assets/'town-resort-v2.bin').write_bytes(archive)
 print('grass retained',len(kept)-len(placements)+len(grass),'models',len(placements)-len(grass),'bytes',len(archive))

@@ -13,7 +13,7 @@ import {reduceSceneDensity} from '../scene-density.js';
 import {raiseGrassLevel} from '../grass-level.js';
 import {createTrafficLanes} from '../traffic-lanes.js';
 import {installBlocks,blockPoint,gardenLinks} from '../districts.js';
-import {decodeIdyllic,reserveTown,installIdyllic,clearFrontages,townPoint,townEntry} from '../idyllic-town.js';
+import {decodeIdyllic,reserveTown,installIdyllic,clearFrontages,townPoint,townEntry,inTown} from '../idyllic-town.js';
 import {createCollisionWorld,footprintKey,decodeFootprints} from '../collision-world.js';
 import {deflateSync} from 'node:zlib';
 import {installJapanDressing} from '../japan-dressing.js';
@@ -21,6 +21,8 @@ import {createAvenue} from '../avenue.js';
 const read=name=>JSON.parse(fs.readFileSync('assets/'+name));
 const {city,road,center}=loadCity(),plan=buildRoundedJunctions(road),onRoad=createRoadQuery(plan);
 const {blocks,placements}=reserveTown(read('japan/districts-v4.json'));
+assert.equal(blocks.length,49);
+assert.equal(placements.length,315);
 assert.equal(plan.corridors.length,15);
 assert.deepEqual(plan.mainPath,[4,0,3,5,9]);
 installRoadGeometry(city,decodeRoadGeometry(fs.readFileSync('assets/roads-rounded-v16.bin')));
@@ -30,7 +32,7 @@ createLakeside(city);
 reduceSceneDensity(city);
 installTestJapanBuildings(city,placements);
 installBlocks(city,blocks);
-const library=decodeIdyllic(fs.readFileSync('assets/japan/town-resort-v1.bin'));
+const library=decodeIdyllic(fs.readFileSync('assets/japan/town-resort-v2.bin'));
 const village=installIdyllic(city,library,new T.Texture(),false);
 assert.equal(village.stats.objects,2192);
 assert.ok(library.find('SM_train_japan_01').glass>0);
@@ -38,6 +40,31 @@ assert.ok(!library.instances.some(([index,category])=>category==='Train Assets'|
 assert.equal(city.getObjectByName('Roads_Idyllic'),undefined);
 assert.equal(village.stats.grass,424);
 assert.equal(village.stats.buildings,48);
+const townCamera=new T.PerspectiveCamera(50,1,.1,4000);
+townCamera.position.set(0,0,1700);
+townCamera.updateMatrixWorld();
+village.update(townCamera,true,0);
+const town=city.getObjectByName('IdyllicAnimeJapan');
+const counts=new Map(),pose=new T.Matrix4(),sourcePose=new T.Matrix4(),size=new T.Vector3();
+for(const [id,category,values] of library.instances){
+  const record=library.meshes[id];
+  const instance=counts.get(id)??0;
+  counts.set(id,instance+1);
+  if(category!=='buildings')continue;
+  const batch=town.children.find(item=>item.geometry===record.geometry);
+  batch.getMatrixAt(instance,pose);
+  sourcePose.set(...values,0,0,0,1);
+  size.setFromMatrixScale(pose);
+  assert.ok(Math.max(size.x,size.y,size.z)-Math.min(size.x,size.y,size.z)<1e-5,record.name+' is stretched');
+  const center=record.geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(sourcePose);
+  assert.ok(inTown(townPoint(-center.x,center.z)));
+  pose.premultiply(town.matrixWorld);
+  const {min,max}=record.geometry.boundingBox;
+  for(const east of [min.x,max.x])for(const south of [min.z,max.z]){
+    const corner=new T.Vector3(east,min.y,south).applyMatrix4(pose);
+    assert.ok(!onRoad(corner,true),record.name+' crosses main road');
+  }
+}
 assert.ok(city.getObjectByName('Roads_IdyllicMap').geometry.index.count>0);
 assert.ok(city.getObjectByName('Roads_IdyllicEntry').geometry.index.count>0);
 console.log(village.stats);
@@ -122,6 +149,6 @@ if(process.argv.includes('--bake')){
   const packed=deflateSync(JSON.stringify(rows));
   const decoded=decodeFootprints(packed);
   for(const [key,shape] of rows)assert.deepEqual(Array.from(decoded.get(key).mask),shape.mask);
-  fs.writeFileSync('assets/japan/footprints-v8.bin',packed);
+  fs.writeFileSync('assets/japan/footprints-v9.bin',packed);
   console.log('Checked footprints',rows.length,packed.length);
 }

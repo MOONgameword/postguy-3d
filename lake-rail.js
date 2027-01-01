@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {coachKit} from './rail-coach.js?v=resort1';
+import {coachKit} from './rail-coach.js?v=uniform1';
 import {poleSockets} from './pole-sockets.js';
 import {lakePoint,LAKE_WATER} from './lakeside.js?v=bay1';
 

@@ -2,22 +2,65 @@ import * as T from 'three';
 import {unzlibSync} from './vendor/libs/fflate.module.js';
 import {blockPoint} from './districts.js';
 
-const site=new T.Quaternion(-.03169079337234597,.9082826697387706,.1594231448828408,.3854900080978851);
+const site=new T.Quaternion(-.008302741623098226,.746835080417883,.29146836259881154,.5976743433866996);
 const inverse=site.clone().invert();
-const scale=2.4,vertical=3.23,level=602.49;
-const northOrigin=287.33-(287.33-254.5)*2.1/scale;
+const scale=2.75,level=602.49;
+const centerEast=146,centerSouth=254.5;
 const margin=new T.Vector3();
-export const townEntry={from:62.4,to:67.95,center:287.33,width:7.96};
+const up=new T.Vector3(0,1,0);
+const axes=new T.Matrix4().makeRotationY(-Math.PI/2);
+export const townEntry={from:58.9,to:67.95,center:287.33,width:7.96};
+
+function townLocal(east,south,height=0){
+  const north=(centerSouth-south)*scale,west=(centerEast-east)*scale;
+  const offset=(north*north+west*west)/(4*level*level);
+  return new T.Vector3(north,level*(1-offset),west).multiplyScalar((1+height*scale/level)/(1+offset));
+}
 
 export function townPoint(east,south,height=0){
-  return new T.Vector3((northOrigin-south)*scale,600,(64-east)*scale).applyQuaternion(site).setLength(level+vertical*height);
+  return townLocal(east,south,height).applyQuaternion(site);
 }
 
 export function inTown(point,pad=0){
   margin.copy(point).applyQuaternion(inverse);
-  if(margin.y<480)return false;
-  margin.multiplyScalar(600/margin.y);
-  return Math.abs(margin.x-(northOrigin-254.5)*scale)<68.5*scale+pad&&margin.z<pad&&margin.z>-164*scale-pad;
+  if(margin.y<=0)return false;
+  margin.multiplyScalar(2*level/(margin.length()+margin.y));
+  return Math.abs(margin.x)<68.5*scale+pad&&Math.abs(margin.z)<82*scale+pad
+    &&margin.x+margin.z<98*scale+pad*Math.SQRT2;
+}
+
+function tangentFrame(center){
+  const pivot=townLocal(-center.x,center.z);
+  const rotation=new T.Quaternion().setFromUnitVectors(up,pivot.clone().normalize());
+  const frame=new T.Matrix4().makeRotationFromQuaternion(rotation).multiply(axes);
+  const factor=scale*(1+pivot.y/level)*.5;
+  frame.scale(new T.Vector3().setScalar(factor));
+  return frame.setPosition(pivot).multiply(new T.Matrix4().makeTranslation(-center.x,0,-center.z));
+}
+
+function buildingFrames(library){
+  const frames=[];
+  for(const [id,category,values] of library.instances){
+    if(category!=='buildings')continue;
+    const box=library.meshes[id].geometry.boundingBox;
+    const matrix=new T.Matrix4().set(...values,0,0,0,1);
+    const center=box.getCenter(new T.Vector3()).applyMatrix4(matrix);
+    frames.push({box,inverse:matrix.invert(),frame:tangentFrame(center)});
+  }
+  return frames;
+}
+
+function nearbyFrame(center,buildings){
+  const local=new T.Vector3();
+  let nearest=null,limit=1.45;
+  for(const building of buildings){
+    const distance=building.box.distanceToPoint(local.copy(center).applyMatrix4(building.inverse));
+    if(distance<limit){
+      nearest=building.frame;
+      limit=distance;
+    }
+  }
+  return nearest??tangentFrame(center);
 }
 
 export function reserveTown(districts){
@@ -105,7 +148,9 @@ export function sourceMaterial(atlas,{curved=false,depth=false,train=false}={}){
     if(curved){
       shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
         vec3 local=(instanceMatrix*vec4(transformed,1.)).xyz;
-        vec3 curved=normalize(vec3((${northOrigin}-local.z)*${scale},600.,(local.x+64.)*${scale}))*(${level}+local.y*${vertical});
+        vec2 plane=vec2(${centerSouth}-local.z,local.x+${centerEast}.0)*${scale};
+        float offsetSq=dot(plane,plane)/${4*level*level};
+        vec3 curved=vec3(plane.x,${level}*(1.-offsetSq),plane.y)*((1.+local.y*${scale/level})/(1.+offsetSq));
         vec4 worldPosition=modelMatrix*vec4(curved,1.);
         vec4 mvPosition=viewMatrix*worldPosition;
         gl_Position=projectionMatrix*mvPosition;
@@ -113,12 +158,13 @@ export function sourceMaterial(atlas,{curved=false,depth=false,train=false}={}){
       shader.vertexShader=shader.vertexShader.replace('#include <defaultnormal_vertex>',`
         #include <defaultnormal_vertex>
         vec3 localVertex=(instanceMatrix*vec4(position,1.)).xyz;
-        vec3 radial=normalize(vec3((${northOrigin}-localVertex.z)*${scale},600.,(localVertex.x+64.)*${scale}));
+        vec2 localPlane=vec2(${centerSouth}-localVertex.z,localVertex.x+${centerEast}.0)*${scale};
+        vec3 radial=normalize(vec3(localPlane.x,${level}-dot(localPlane,localPlane)/${4*level},localPlane.y));
         vec3 east=normalize(cross(vec3(1.,0.,0.),radial));
         vec3 north=cross(east,radial);
         mat3 normalBasis=mat3(instanceMatrix);
         vec3 surfaceNormal=normalBasis*(objectNormal/vec3(dot(normalBasis[0],normalBasis[0]),dot(normalBasis[1],normalBasis[1]),dot(normalBasis[2],normalBasis[2])));
-        transformedNormal=normalMatrix*mat3(east,radial,north)*(surfaceNormal*vec3(1.,${scale/vertical},1.));
+        transformedNormal=normalMatrix*mat3(east,radial,north)*surfaceNormal;
       `);
     }
     shader.fragmentShader='varying float tile; varying vec3 modelPoint;\n'+shader.fragmentShader
@@ -163,8 +209,8 @@ function townEntryPath(city){
   paving.clearGroups();
   const {position,uv:tiles}=paving.attributes;
   for(let index=0;index<position.count;index++){
-    const east=from+(position.getX(index)+.5)*(to-from);
     const south=center-position.getZ(index)*width;
+    const east=T.MathUtils.lerp(from-.5*(south-center),to,position.getX(index)+.5);
     const height=position.getY(index)>0 ? .126-.013*(to-east)/(to-from) : -1.4;
     const point=townPoint(east,south,height).applyMatrix4(inverseCity);
     position.setXYZ(index,point.x,point.y,point.z);
@@ -179,8 +225,7 @@ function townEntryPath(city){
 
 function projectObstacle(city,mesh,matrix,index,proxy){
   const geometry=mesh.geometry,vertices=geometry.attributes.position;
-  const center=geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(matrix);
-  const pivot=townPoint(-center.x,center.z);
+  const pivot=geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(matrix).applyQuaternion(site).setLength(level);
   const local=pivot.clone().applyMatrix4(city.matrixWorld.clone().invert());
   const object=new T.Mesh(new T.BufferGeometry(),proxy);
   object.name='Street_Idyllic_'+index;
@@ -192,16 +237,16 @@ function projectObstacle(city,mesh,matrix,index,proxy){
   object.updateWorldMatrix(true,false);
   const inverseObject=object.matrixWorld.clone().invert();
   const points=new Float32Array(vertices.count*3),pos=new T.Vector3();
+  const low=new Uint8Array(vertices.count);
   const indices=[];
   for(let vertex=0;vertex<vertices.count;vertex++){
     pos.fromBufferAttribute(vertices,vertex).applyMatrix4(matrix);
-    const world=townPoint(-pos.x,pos.z,pos.y).applyMatrix4(inverseObject);
-    world.toArray(points,vertex*3);
+    low[vertex]=pos.lengthSq()<(level+2.8*scale)**2;
+    pos.applyQuaternion(site).applyMatrix4(inverseObject).toArray(points,vertex*3);
   }
   const source=geometry.index.array;
   for(let start=0;start<source.length;start+=3){
-    const below=vertex=>pos.fromBufferAttribute(vertices,source[vertex]).applyMatrix4(matrix).y<2.8;
-    if(below(start)||below(start+1)||below(start+2))indices.push(source[start],source[start+1],source[start+2]);
+    if(low[source[start]]||low[source[start+1]]||low[source[start+2]])indices.push(source[start],source[start+1],source[start+2]);
   }
   object.geometry.setAttribute('position',new T.BufferAttribute(points,3));
   object.geometry.setIndex(indices);
@@ -220,7 +265,9 @@ export function installIdyllic(city,library,atlas,mobile){
   const siteMatrix=new T.Matrix4().makeRotationFromQuaternion(site).premultiply(city.matrixWorld.clone().invert());
   siteMatrix.decompose(root.position,root.quaternion,root.scale);
   city.add(root);
-  const surface=sourceMaterial(atlas,{curved:true}),depth=sourceMaterial(atlas,{curved:true,depth:true});
+  const surface=sourceMaterial(atlas),depth=sourceMaterial(atlas,{depth:true});
+  const paving=sourceMaterial(atlas,{curved:true}),pavingDepth=sourceMaterial(atlas,{curved:true,depth:true});
+  const buildings=buildingFrames(library);
   const proxy=new T.MeshBasicMaterial(),groups=new Map();
   const stats={objects:0,grass:0,buildings:0,obstacles:0,draws:0,visible:0};
   const roads=[],roadFaces=[],paths=[],pathFaces=[],inverseCity=city.matrixWorld.clone().invert(),worldPoint=new T.Vector3();
@@ -244,19 +291,26 @@ export function installIdyllic(city,library,atlas,mobile){
       }
       for(const index of record.geometry.index.array)faces.push(offset+index);
     }
-    const sphere=new T.Sphere(townPoint(-center.x,center.z,center.y),record.geometry.boundingSphere.radius*matrix.getMaxScaleOnAxis()*vertical+5);
     const building=collection==='buildings';
+    const curved=pavement||/^SM_(asphalt|street|drain|manhole|leaves_ground)/.test(name);
+    if(!curved){
+      const attached=collection==='Signboards'||collection==='Props'||collection==='Props/new';
+      matrix.premultiply(attached?nearbyFrame(center,buildings):tangentFrame(center));
+    }
+    const position=curved?townPoint(-center.x,center.z,center.y):record.geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(matrix).applyQuaternion(site);
+    const sphere=new T.Sphere(position,record.geometry.boundingSphere.radius*matrix.getMaxScaleOnAxis()*(curved?scale:1)+5);
     const tree=name.startsWith('SM_tree_')||name.startsWith('Resort_Palm_');
     const large=building||tree||/SM_(sidewalk|asphalt|street|trafficlight)/.test(name);
-    groups.get(id).push({matrix,sphere,large,grass:name==='TerrainGrass'});
+    groups.get(id).push({matrix,sphere,large,curved,grass:name==='TerrainGrass'});
     if(building){
       stats.buildings++;
       const origin=record.geometry.boundingBox;
       const front=origin.getCenter(new T.Vector3());
       front.z=origin.max.z;
       front.y=origin.min.y;
-      front.applyMatrix4(matrix);
-      sites.push({id:'Idyllic_'+index,position:townPoint(-front.x,front.z),forward:townPoint(-front.x+matrix.elements[8]*-1,front.z+matrix.elements[10]).sub(townPoint(-front.x,front.z)).normalize()});
+      front.applyMatrix4(matrix).applyQuaternion(site).setLength(level);
+      const forward=new T.Vector3(0,0,1).transformDirection(matrix).applyQuaternion(site);
+      sites.push({id:'Idyllic_'+index,position:front,forward});
     }
     if(building||tree||/^SM_(wall|cornerwall|fence|entrance_fence|trafficlight_pole|vendingmachine_0|trash_container|bicycle|mofa_vehicle|platform)/.test(name)){
       projectObstacle(city,record,matrix,index,proxy);
@@ -275,9 +329,9 @@ export function installIdyllic(city,library,atlas,mobile){
   const batches=[];
   for(const [id,items] of groups){
     const record=library.meshes[id];
-    const mesh=new T.InstancedMesh(record.geometry,surface,items.length);
+    const mesh=new T.InstancedMesh(record.geometry,items[0].curved?paving:surface,items.length);
     mesh.name='Idyllic_'+record.name;
-    mesh.customDepthMaterial=depth;
+    mesh.customDepthMaterial=items[0].curved?pavingDepth:depth;
     mesh.userData.japanDressingBatch=true;
     mesh.frustumCulled=false;
     mesh.visible=false;
@@ -287,7 +341,7 @@ export function installIdyllic(city,library,atlas,mobile){
     batches.push({mesh,items});
   }
   const frustum=new T.Frustum(),matrix=new T.Matrix4(),previous=new T.Quaternion();
-  const middle=townPoint(146,254.5);
+  const middle=townPoint(centerEast,centerSouth);
   let next=0,lastMode;
   function update(camera,overview,now=performance.now()){
     const close=middle.distanceToSquared(camera.position)<610**2;

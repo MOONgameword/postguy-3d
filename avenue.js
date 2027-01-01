@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {sourceMaterial,inTown,townPoint,townEntry} from './idyllic-town.js?v=resort1';
+import {sourceMaterial,inTown,townPoint,townEntry} from './idyllic-town.js?v=uniform1';
 import {blockPoint} from './districts.js';
 
 export function createAvenue(scene,lanes,library,atlas,crossings,collision,blocks,iron){
