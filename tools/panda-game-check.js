@@ -1,4 +1,4 @@
-import {lakePoint,lakePolar,lakeMetric,isLakeWater,LAKE_WATER} from '../lakeside.js?v=20261021-norock';
+import {lakePoint,lakePolar,lakeMetric,isLakeWater,LAKE_WATER} from '../lakeside.js?v=bay1';
 export function verifyPandaGame(c){
  const {T,foot,state,boy,walker,player,PLANET,S,keys}=c,rows=[];
  const check=(name,ok,detail='')=>{rows.push({name,pass:!!ok,detail});if(!ok)console.error('Panda check:',name,detail)};

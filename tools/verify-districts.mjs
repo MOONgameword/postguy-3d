@@ -30,11 +30,14 @@ createLakeside(city);
 reduceSceneDensity(city);
 installTestJapanBuildings(city,placements);
 installBlocks(city,blocks);
-const library=decodeIdyllic(fs.readFileSync('assets/japan/idyllic-cn-v1.bin'),read('japan/idyllic-cn-v1.json'));
-const village=installIdyllic(city,library,new T.Texture(),new T.Texture(),false);
-assert.equal(village.stats.objects,2295);
-assert.equal(village.stats.grass,1066);
-assert.equal(village.stats.buildings,44);
+const library=decodeIdyllic(fs.readFileSync('assets/japan/town-resort-v1.bin'));
+const village=installIdyllic(city,library,new T.Texture(),false);
+assert.equal(village.stats.objects,2192);
+assert.ok(library.find('SM_train_japan_01').glass>0);
+assert.ok(!library.instances.some(([index,category])=>category==='Train Assets'||/^SM_(utility_pole|cable)/.test(library.meshes[index].name)));
+assert.equal(city.getObjectByName('Roads_Idyllic'),undefined);
+assert.equal(village.stats.grass,424);
+assert.equal(village.stats.buildings,48);
 assert.ok(city.getObjectByName('Roads_IdyllicMap').geometry.index.count>0);
 assert.ok(city.getObjectByName('Roads_IdyllicEntry').geometry.index.count>0);
 console.log(village.stats);
@@ -119,6 +122,6 @@ if(process.argv.includes('--bake')){
   const packed=deflateSync(JSON.stringify(rows));
   const decoded=decodeFootprints(packed);
   for(const [key,shape] of rows)assert.deepEqual(Array.from(decoded.get(key).mask),shape.mask);
-  fs.writeFileSync('assets/japan/footprints-v6.bin',packed);
+  fs.writeFileSync('assets/japan/footprints-v8.bin',packed);
   console.log('Checked footprints',rows.length,packed.length);
 }

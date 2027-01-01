@@ -5,7 +5,11 @@ import {excludeFromOutline,excludeBlendedGrass} from './outline-mask.js?v=202610
 // Shared, inexpensive materials: sand and submerged plants draw before the
 // transparent water; the foam pass is drawn last. No screen-size render targets.
 export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius}){
-  const time={value:0},N=192;
+  const time={value:0},N=288;
+  const stations=Array.from({length:N},(_,index)=>{
+    const degrees=index<100?index*1.9:index<240?190+(index-100)*.77:297.8+(index-240)*62.2/48;
+    return degrees*Math.PI/180;
+  });
   const reflections={enabled:{value:0},centers:{value:Array.from({length:3},()=>new T.Vector3())},axes:{value:Array.from({length:3},()=>new T.Vector3())}};
   reflections.tail={value:new T.Vector3()};
   reflections.direction={value:new T.Vector3()};
@@ -13,7 +17,7 @@ export function installClearLake(root,{point,polar,bedRadius,frame,waterRadius})
   function meshSurface(rings,radius,material,name){
     const p=[],uv=[],normals=[],levels=[],indices=[];
     for(let j=0;j<rings.length;j++)for(let i=0;i<N;i++){
-      const q=rings[j],[x,z]=polar(i/N*Math.PI*2,q),v=point(x,z,radius(q));
+      const q=rings[j],[x,z]=polar(stations[i],q),v=point(x,z,radius(q));
       p.push(v.x,v.y,v.z);v.normalize();normals.push(v.x,v.y,v.z);uv.push(x,z);levels.push(q);
       if(!j)continue;
       // X cross Z points inward; advancing angle then radius faces outward.

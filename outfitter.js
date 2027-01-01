@@ -1,15 +1,15 @@
 import * as T from 'three';
 import {clone} from './vendor/utils/SkeletonUtils.js';
-import {makeApparel,makeBike} from './courier-models.js?v=petal1';
+import {makeApparel} from './courier-models.js?v=resort1';
 
 const slots={coat:'松林邮差服',helmet:'蜂蜜头盔',gloves:'皮革手套',goggles:'飞行护目镜'};
 const rides=[['奶油轻骑',0],['落日巡游',150],['森野货运',320]];
 const colors=[['原色',0xffffff,0],['薄荷',0x86ffd9,100],['蜜桃',0xff9b88,100],['晴空',0x91c7ff,200]];
 const storageKey='little-planet-courier-v1';
 
-export function createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud,sound}){
+export function createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,rides:resortBikes,state,syncHud,sound}){
   const clothes=makeApparel(rig,boyRoot);
-  const bikes=[bikeMesh,makeBike(false),makeBike(true)];
+  const bikes=[bikeMesh,...resortBikes];
   bikeHolder.add(...bikes.slice(1));
   const owned=new Set(['bike0','paint0']);
   const worn=new Set();
@@ -65,7 +65,7 @@ export function createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud,s
     const width=viewport.clientWidth,height=viewport.clientHeight;
     renderer.setSize(width,height,false);
     const outfit=model===preview;
-    const half=outfit?3.25:Math.max(2.75,3.6*height/width);
+    const half=outfit?3.25:Math.max(2.94,3.6*height/width);
     camera.left=-half*width/height;
     camera.right=-camera.left;
     camera.top=half;

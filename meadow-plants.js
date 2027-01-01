@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {excludeBlendedGrass} from './outline-mask.js?v=20261027-v2';
-import { lakeMetric } from './lakeside.js?v=20261027-water-mask-v2';
+import { lakeMetric } from './lakeside.js?v=bay1';
 import { TURF_GLSL } from './surface-materials.js?v=petal1';
 
 export const GRASS_TEXTURE_URL = './assets/trees/grass-cards-v1-512.png';

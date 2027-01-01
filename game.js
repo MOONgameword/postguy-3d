@@ -1,35 +1,38 @@
 import * as THREE from 'three';
-import { createOutfitter } from './outfitter.js?v=sound1';
-import { createSoundscape } from './soundscape.js?v=shore1';
+import { createOutfitter } from './outfitter.js?v=resort1';
+import {beachGarden,resortPoint} from './resort.js?v=resort1';
+import {surfaceCulling} from './surface-culling.js?v=bay1';
+import {cityFromAnchors} from './city-anchors.js?v=bay1';
+import { createSoundscape } from './soundscape.js?v=resort1';
 import {createSceneOutline} from './scene-outline.js?v=light1';
 import {loadPanda, PANDA_URL} from './panda-character.js?v=20260930-28';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from './vendor/loaders/GLTFLoader.js';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
-import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=light1';
+import { createAtmosphere, createDriftingSeeds } from './atmosphere.js?v=bay1';
 import { daylight } from './daylight.js?v=rail5';
-import { createLakeRail } from './lake-rail.js?v=town5';
-import { decodeIdyllic, reserveTown, clearFrontages, installIdyllic, townPoint, inTown } from './idyllic-town.js?v=town5';
+import { createLakeRail } from './lake-rail.js?v=resort1';
+import { decodeIdyllic, reserveTown, clearFrontages, installIdyllic, townPoint, inTown } from './idyllic-town.js?v=resort1';
 import { installBlocks,blockPoint,plantCourts } from './districts.js?v=rail4';
 import { neighborhood, sidewalkRoutes } from './neighbors.js?v=shore1';
 import { installSunnyStreets } from './sunny-streets.js?v=cn1';
-import { createBeachPrints } from './beach-prints.js?v=town3';
+import { createBeachPrints } from './beach-prints.js?v=bay1';
 import { decodeRoadGeometry, installRoadGeometry, installJunctionFurniture } from './road-geometry.js?v=20261014-frontage';
 import { createToonVehicleFleet } from './toon-vehicles.js?v=20261026-distance-v1';
 import { createTrafficLanes } from './traffic-lanes.js?v=20261013-01';
 import { installBuildingRoadLayout } from './building-road-layout.js?v=20261014-frontage';
-import { createLakeside, isLakeWater, lakePoint, lakePolar, lakeMetric, beachRadius, LAKE_WATER } from './lakeside.js?v=shore3';
+import { createLakeside, isLakeWater, lakePoint, lakePolar, lakeMetric, beachRadius, LAKE_WATER } from './lakeside.js?v=bay1';
 import { reduceSceneDensity } from './scene-density.js?v=20261014-clean-sidewalk';
-import { raiseGrassLevel } from './grass-level.js?v=20261021-norock';
+import { raiseGrassLevel } from './grass-level.js?v=bay1';
 import { createCollisionWorld, sweepSphere, decodeFootprints } from './collision-world.js?v=town3';
 import { collectDeliverySites, createDeliveryPicker } from './delivery-sites.js?v=shore1';
 import { updateTaskMarker } from './task-markers.js?v=petal1';
 import { navigationAxes, navigationOffset, distanceArrowRotation, renderHeadingMap } from './navigation-indicators.js?v=20261123-nav-direction-v2';
 import { installSurfaceMaterials } from './surface-materials.js?v=town5';
-import { createAvenue } from './avenue.js?v=town5';
+import { createAvenue } from './avenue.js?v=resort1';
 import { installFootbridges, createFootbridgeWalk, FOOTBRIDGE_URL } from './footbridges.js?v=20261021-ramp-v3';
 import { installSoftTerrain, smoothTerrainNormals } from './soft-terrain.js?v=20260929-11';
-import { scatterMeadow, createMeadowPlants, createGrassCards, treeGardens, GRASS_TEXTURE_URL } from './meadow-plants.js?v=rail4';
+import { scatterMeadow, createMeadowPlants, createGrassCards, treeGardens, GRASS_TEXTURE_URL } from './meadow-plants.js?v=bay1';
 import { decodeJapanAssets, japanMaterials, installJapanBuildings } from './japan-assets.js?v=20261026-canopy-v1';
 import { decodeAuthoredTree, withLeafCards, installAuthoredTrees, TREE_LEAF_MASK_URL,
   TREE_MESH_URL, TREE_META_URL, TREE_BARK_URL, TREE_DETAIL_URL } from './authored-trees.js?v=fbx1';
@@ -145,6 +148,7 @@ const lightRig=daylight(renderer,scene,sun,sceneOutline.reflections);
 const updateSeeds = createDriftingSeeds(scene, IS_MOBILE ? 44 : 78);
 let scenicView = new URLSearchParams(location.search).has('scenic');
 document.documentElement.dataset.light = 'day';
+let selectSurfaces,updateBeach;
 let lakeside = null, lakeRail=null, village=null,avenue=null;
 const railLookout=lakePoint(28,83,602);
 let loading = true;
@@ -555,12 +559,10 @@ function coinPop(gain) {
     [{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 320 });
 }
 
-/* ---------- loading ----------
-   星球城市模型 8.6MB，加上骑手 / 电动车贴图一共约 16MB，GitHub Pages 不给
-   .fbx 和 .jpg 做有效压缩（里面是浮点顶点和已压缩的图），省流量这条路走不通，只能：
-     1. 存到 Cache Storage —— 首次下完之后再进游戏是秒开，断网也能玩
-     2. 下载失败退避重试 —— 手机弱网下断一次不至于整局白费              */
-const loader = new FBXLoader();
+const fbxTextures=new THREE.LoadingManager();
+fbxTextures.setURLModifier(url=>url.endsWith('motuo_basecolor.jpg')
+  ? 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=' : url);
+const loader = new FBXLoader(fbxTextures);
 const gltfLoader = new GLTFLoader();
 
 const CACHE_NAME = 'postman-assets-v7';
@@ -784,36 +786,6 @@ function flatten(root) {
   return { geometry, material };
 }
 
-/* ---------- 几何体去重 ----------
-   FBX 把每栋楼、每棵树都导成独立 mesh，但它们大多共用同一份网格。
-   按「顶点数 + 抽样顶点」做指纹，重复的直接指向同一个 BufferGeometry。
-   3007 个物体只剩 201 份几何体，显存从 200MB+ 掉到十几 MB。
-   注意不能合批：球面上视野被地平线挡住，逐物体视锥剔除比合批更划算。 */
-function dedupeGeometries(root) {
-  const map = new Map();
-  let saved = 0, total = 0;
-  root.traverse(o => {
-    if (!o.isMesh || !o.geometry) return;
-    const g = o.geometry, p = g.attributes.position;
-    if (!p || !p.count) return;
-    total++;
-    let h = p.count + ':' + (g.index ? g.index.count : 0);
-    const NS = 12;                      // 采样 12 个顶点当指纹
-    for (let i = 0; i < NS; i++) {
-      const j = Math.floor(i * (p.count - 1) / (NS - 1));
-      h += '|' + p.getX(j).toFixed(3) + ',' + p.getY(j).toFixed(3) + ',' + p.getZ(j).toFixed(3);
-    }
-    const hit = map.get(h);
-    if (!hit) map.set(h, g);
-    /* 这里不要 dispose 重复的几何体：它们还没上传过 GPU，
-       但 three.js 的 dispose 事件照样会把 info.memory.geometries 减一，
-       几千次之后计数变成负数，性能面板就再也读不准了。丢掉引用交给 GC 就行。 */
-    else if (hit !== g) { o.geometry = hit; saved++; }
-  });
-  return { unique: map.size, saved, total };
-}
-
-
 /* ---------- 星球坐标系 ----------
    城市贴在一个半径约 600 的球面上，原来那套「XZ 平面 + Y 朝上」全部失效。
    这里把「站在哪」和「朝哪」合并成一个四元数 frame：
@@ -1030,6 +1002,7 @@ function fillHoles(buf, W, H) {
 /* 球心用球壳自身顶点的质心拟合。用整个模型的 bbox 中心会被分布不均的
    高楼带偏二十几个单位，量出来的地表就会凭空多出上百单位的假起伏。 */
 function fitPlanet(root) {
+  if(root.userData.center){PLANET.C.fromArray(root.userData.center);return;}
   root.updateMatrixWorld(true);
   let shell = null;
   root.traverse(o => { if (o.isMesh && /^Planet/i.test(o.name)) shell = o; });
@@ -1137,6 +1110,7 @@ const VIEW_ARC = IS_MOBILE ? 500 : 620;
 /* 描边壳只在近处画：壳厚 0.045 单位，100 单位外还不到半个像素，
    却要多一次提交。远处的楼只画本体，省下的正好抵掉看得更远多出来的开销。 */
 const ARC_LINE = 150;
+let streetKitRoot;
 const horizon = [];
 const _hzC = new THREE.Vector3(), _hzB = new THREE.Box3(), _hzP = new THREE.Vector3();
 function prepareHorizon(root) {
@@ -1171,6 +1145,7 @@ function prepareHorizon(root) {
 const _hzU = new THREE.Vector3(), _hzFocus = new THREE.Vector3();
 const sightline=new THREE.Line3(),closestTree=new THREE.Vector3();
 function horizonCull(q) {
+  if(streetKitRoot)streetKitRoot.visible=!scenicView;
   fUp(q, _hzFocus);
   sightline.start.copy(camera.position);
   sightline.end.copy(focusPos()).addScaledVector(_hzFocus,CFG.riderHeight*.62);
@@ -2469,9 +2444,12 @@ function loop() {
     trainDistance:fp.distanceTo(lakeRail.stop.position),trainSpeed:lakeRail.stop.speed,trainPhase:lakeRail.stop.phase
   });
   horizonCull(focusFrame());
+  selectSurfaces?.(camera,scenicView);
   village?.update(camera,scenicView);
   avenue?.update(camera,scenicView);
-  streetDressing?.update(camera.position,scenicView,performance.now(),camera);
+  updateBeach?.(camera,scenicView);
+  streetDressing.root.visible=!scenicView;
+  if(!scenicView)streetDressing.update(camera.position,false,performance.now(),camera);
   sunnyStreets?.update(camera.position,scenicView,performance.now(),camera);
   _lpN.copy(YAXIS).addScaledVector(_lpU, -YAXIS.dot(_lpU));
   if (_lpN.lengthSq() < 1e-6) fFwd(focusFrame(), _lpN);
@@ -2526,30 +2504,20 @@ function loop() {
 async function boot() {
   resize();
   const environmentReady=lightRig.load(fetchAsset).catch(error=>console.warn('Sky light unavailable',error));
-  const staticColliders=fetchAsset('./assets/japan/footprints-v6.bin').then(decodeFootprints).catch(()=>null);
+  const staticColliders=fetchAsset('./assets/japan/footprints-v8.bin').then(decodeFootprints).catch(()=>null);
   const c = await openCache();
   if (c) {
-    const cached = await withTimeout(c.match('./assets/planet-city.fbx'), 6000, null);
+    const cached = await withTimeout(c.match('./assets/city-anchors-v1.bin'), 6000, null);
     setTip(cached ? '正在读取本机缓存…' : '首次加载需要下载场景资源，建议使用 Wi-Fi');
   } else {
     setTip('本机缓存不可用（需要 https 打开），每次都要重新下载');
   }
   setProgress(0.03, '加载星球城市…');
-  /* 天空贴图和城市并行下（1.4MB，不占进度条），失败也不拦着开局 */
-
-  /* 贴图不用手动指定：FBXLoader 会把模型里的贴图引用去掉 Windows 路径，
-     然后到 ./assets/ 下找 Textures.png 和 texture_gradient.png */
-  const city = await loadOne('./assets/planet-city.fbx', f => setProgress(0.03 + f * 0.40));
+  const cityURL='./assets/city-anchors-v1.bin';
+  const city=cityFromAnchors(await withRetry(cityURL,()=>fetchAsset(cityURL,f=>setProgress(.03+f*.40))));
   setProgress(0.45, '整理网格…');
-  const dd = dedupeGeometries(city);
-  state.geoUnique = dd.unique;
+  state.geoUnique=city.children.length;
   toonify(city, { palette: true, castShadow: !IS_MOBILE });
-  /* 城市那张调色板图集：汽车模型也用它上色，从这里顺一份，省一次 4MB 下载 */
-  let atlas = null;
-  city.traverse(o => {
-    if (atlas || !o.isMesh) return;
-    for (const m of (Array.isArray(o.material) ? o.material : [o.material])) if (m.map) { atlas = m.map; break; }
-  });
   /* 地表要单独处理两件事：
      一是 Roads 那层里有一半三角形绕序朝内（法线也跟着朝内，是模型自带的毛病），
      单面渲染会把它们整片剔掉，路面就一条条露出下面 2 米处的草地，看着像镂空破洞，
@@ -2594,7 +2562,7 @@ async function boot() {
     withRetry('./assets/japan/landscape-layout-v1.json', () => fetchAsset('./assets/japan/landscape-layout-v1.json')),
     withRetry('./assets/japan/buildings-v1.json', () => fetchAsset('./assets/japan/buildings-v1.json')),
     withRetry('./assets/japan/buildings-v1.bin', () => fetchAsset('./assets/japan/buildings-v1.bin')),
-    loadTex('./assets/japan/buildings-atlas-v1.png'),
+    loadTex('./assets/japan/buildings-bay-v1.webp'),
     withRetry('./assets/crosswalk-signals-v1.json', () => fetchAsset('./assets/crosswalk-signals-v1.json')),
     Promise.all([
       withRetry(TREE_MESH_URL, () => fetchAsset(TREE_MESH_URL)),
@@ -2615,16 +2583,15 @@ async function boot() {
   // Each shared variant has its entrance along +Z; offline placements rotate
   // that axis toward its street and leave one clear row of frontages.
   const districts=reserveTown(JSON.parse(new TextDecoder().decode(buildingLayout)));
-  const [sourceBytes,sourceLayout,sourceAtlas,groundMap]=await Promise.all([
-    fetchAsset('./assets/japan/idyllic-cn-v1.bin'),fetchAsset('./assets/japan/idyllic-cn-v1.json'),
-    loadTex('./assets/japan/idyllic-atlas-cn-v1.webp'),loadTex('./assets/japan/idyllic-ground-v1.webp')
+  const [sourceBytes,sourceAtlas]=await Promise.all([
+    withRetry('./assets/japan/town-resort-v1.bin',()=>fetchAsset('./assets/japan/town-resort-v1.bin')),loadTex('./assets/japan/town-resort-v1.webp')
   ]);
-  const library=decodeIdyllic(sourceBytes,JSON.parse(new TextDecoder().decode(sourceLayout)));
+  const library=decodeIdyllic(sourceBytes);
   const buildingStats = installJapanBuildings(city,
     decodeJapanAssets(buildingMeshes, JSON.parse(new TextDecoder().decode(buildingManifest))),
     japanMaterials(buildingAtlas, 'buildings'), districts.placements, IS_MOBILE);
   installBlocks(city,districts.blocks);
-  village=installIdyllic(city,library,sourceAtlas,groundMap,IS_MOBILE);
+  village=installIdyllic(city,library,sourceAtlas,IS_MOBILE);
   if (DEBUG) console.info('Japan buildings:', JSON.stringify(buildingStats));
   installBuildingRoadLayout(city,JSON.parse(new TextDecoder().decode(roadsideProps)));
 
@@ -2683,10 +2650,12 @@ async function boot() {
   setProgress(0.6, '计算碰撞地图…');
   bakeOcc(city,await staticColliders);
   avenue=createAvenue(scene,trafficLanes,library,sourceAtlas,JSON.parse(new TextDecoder().decode(crosswalkSignals)),collisionWorld,districts.blocks,surfaces.iron);
+  updateBeach=beachGarden(scene,library,sourceAtlas,collisionWorld);
   lakeRail=createLakeRail(scene,sunnyProps,japanMaterials(dressingAtlas,'train').material,collisionWorld,lakeside.root.userData.railReflection,library,sourceAtlas);
   updateGardens=treeGardens(scene,city,up=>!paveDir(up)&&!blockedDir(up));
   setProgress(0.63, '种下雏菊和蒲公英…');
   const meadowField = scatterMeadow(city.getObjectByName('Planet'), (point, up) => {
+    if(inTown(point,-1))return false;
     const cell = cellOf(up, GRID.ow, GRID.oh), x = cell % GRID.ow, y = Math.floor(cell / GRID.ow);
     // Leave a full raster-cell margin around pavement and solid footprints.
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -2718,8 +2687,8 @@ async function boot() {
   for (const o of inked) addOutline(o, 0.015 * S);
   // Street-kit components are outlined even when the optional global outline
   // debug flag is off; their small shells keep the authored kit readable.
-  const streetComponents = city.getObjectByName('StreetComponents_14_Source');
-  if (streetComponents) addOutline(streetComponents, 0.015 * S, true);
+  streetKitRoot=city.getObjectByName('StreetComponents_14_Source');
+  if (streetKitRoot) addOutline(streetKitRoot, 0.015 * S, true);
   /* 天桥：先套反向壳描出剪影，再在表面画折角墨线（玻璃单独一块网格，不描边） */
   footbridges.root.traverse(o => {
     if (!o.isMesh || o.userData.footbridge !== 'body') return;
@@ -2731,9 +2700,9 @@ async function boot() {
   await new Promise(r => setTimeout(r, 16));
 
   setProgress(0.7, '加载电动车…');
-  const bikeRoot = await loadOne('./assets/motuo.fbx');
+  const [bikeRoot,bikeTexture]=await Promise.all([loadOne('./assets/motuo.fbx'),loadTex('./assets/scooter-bay-v1.webp')]);
   const bikeSize = normalize(bikeRoot, { span: CFG.bikeLen });
-  toonify(bikeRoot, { map: inkTexture(await loadTex('./assets/motuo_basecolor.jpg'), { threshold: 0.16 }) });
+  toonify(bikeRoot, { map: inkTexture(bikeTexture, { threshold: 0.16 }) });
   const bikeFlat = flatten(bikeRoot);
   const bikeMesh = new THREE.Mesh(bikeFlat.geometry, bikeFlat.material);
   bikeMesh.name='BikeBody';
@@ -2745,7 +2714,7 @@ async function boot() {
 
   setProgress(0.78, '加载汽车…');
   const [carBytes,carManifest,carAtlas]=await Promise.all([
-    fetchAsset('./assets/vehicles/cars-v1.bin'),fetchAsset('./assets/vehicles/cars-v1.json'),loadTex('./assets/vehicles/cars-atlas-v1.png')
+    fetchAsset('./assets/vehicles/cars-v1.bin'),fetchAsset('./assets/vehicles/cars-v1.json'),loadTex('./assets/vehicles/cars-bay-v1.webp')
   ]);
   carFleet=createToonVehicleFleet(carBytes,JSON.parse(new TextDecoder().decode(carManifest)),carAtlas);
   carVariants.push(...carFleet.geometries);CAR_MAT=carFleet.material;
@@ -2779,8 +2748,18 @@ async function boot() {
   setRideBtn();
 
   rig.updateWorldMatrix(true,true);
+  const rides=await Promise.all(['Sunset','Forest'].map(async name=>{
+    const geometry=library.find('Resort_'+name).geometry;
+    const texture=await loadTex('./assets/japan/'+name.toLowerCase()+'-resort-v1.webp');
+    texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+    const model=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({name:'Resort_'+name,map:texture,roughness:.57,metalness:.09,side:THREE.DoubleSide}));
+    model.name='Resort_'+name;
+    model.scale.setScalar(CFG.bikeLen/geometry.boundingBox.getSize(new THREE.Vector3()).x);
+    model.castShadow=model.receiveShadow=true;
+    return model;
+  }));
+  outfitter=createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,rides,state,syncHud,sound});
   lightRig.apply(bikeHolder);
-  outfitter=createOutfitter({rig,boyRoot,bikeHolder,bikeMesh,state,syncHud,sound});
   syncHud();
   setProgress(0.93, '寻找街坊…');
   const districtCode=new URLSearchParams(location.search).get('district')||'idyllic';
@@ -2789,6 +2768,10 @@ async function boot() {
   const entrance=arrival?blockPoint(arrival,arrival.entry,3):flowerShop?townPoint(124,258):townPoint(166,285);
   const aim=arrival?blockPoint(arrival,arrival.entry,45):flowerShop?townPoint(119,249):townPoint(191,285);
   const start=frameFromDir(entrance.clone().normalize(),aim.sub(entrance));
+  if(districtCode==='villas'){
+    const plaza=townPoint(78,286);
+    start.copy(frameFromDir(plaza.clone().normalize(),townPoint(93,277).sub(plaza)));
+  }
   if(districtCode==='crossing'){
     trafficLanes.sample({path:0,distance:454},new THREE.Vector3(),start);
     turn(start,Math.PI/2);
@@ -2827,6 +2810,10 @@ async function boot() {
   }
   if(new URLSearchParams(location.search).has('rail')){
     state.q.copy(frameFromDir(railLookout.clone().normalize(),lakePoint(10,16).sub(railLookout)));
+  }
+  if(new URLSearchParams(location.search).has('resort')){
+    const shore=resortPoint(1.397,1.05);
+    state.q.copy(frameFromDir(shore.clone().normalize(),resortPoint(1.324,1.028).sub(shore)));
   }
   const beachView=DEBUG&&new URLSearchParams(location.search).has('beach');
   if(beachView){
@@ -2871,6 +2858,7 @@ async function boot() {
   if(DEBUG)console.info('Doorstep sites:',JSON.stringify({count:deliverySites.length}));
   setProgress(0.96, '布置车流与街景…');
   placeParked(carVariants.length-(IS_MOBILE?4:6));
+  selectSurfaces=surfaceCulling(scene);
 
   await new Promise(r => setTimeout(r, 16));
 
@@ -2889,7 +2877,7 @@ async function boot() {
   if(DEBUG)console.info('Toon traffic models:',JSON.stringify(traffic.map(c=>({name:c.mesh.userData.vehicleName,alive:c.alive}))));
   if (beachView||/(\?|&)foot/.test(location.search)) dismount();
   if (DEBUG && new URLSearchParams(location.search).has('pandatest')) {
-    const { verifyPandaGame } = await import('./tools/panda-game-check.js');
+    const { verifyPandaGame } = await import('./tools/panda-game-check.js?v=bay1');
     verifyPandaGame({T:THREE,foot,state,boy,walker,player,PLANET,S,CFG,keys,camera,
       updateFoot,updateCamera,syncBody,dismount,mount,blockedAt,frameFromDir,turn,
       queueJump});
@@ -2922,6 +2910,7 @@ async function boot() {
   await environmentReady;
   lightRig.apply(scene);
   horizonCull(focusFrame());
+  selectSurfaces(camera,scenicView);
   loading=false;
   sound.ready();
   $('loading').style.display = 'none';

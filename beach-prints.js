@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {beachRadius} from './lakeside.js?v=surf3';
+import {beachRadius} from './lakeside.js?v=bay1';
 import {excludeBlendedGrass} from './outline-mask.js?v=20261027-v2';
 
 function pawTexture(){

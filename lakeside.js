@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from './vendor/utils/BufferGeometryUtils.js';
-import {installClearLake} from './lake-water.js?v=shore3';
+import {installClearLake} from './lake-water.js?v=bay1';
 import {dressPier} from './pier-detail.js?v=shore2';
 import {excludeFromOutline} from './outline-mask.js?v=20261027-v2';
 
@@ -12,19 +12,32 @@ export const LAKE_UP = oldUp.clone().multiplyScalar(600).addScaledVector(towardT
 const Z = towardTown.clone().addScaledVector(LAKE_UP,-towardTown.dot(LAKE_UP)).normalize();
 const X = new T.Vector3().crossVectors(LAKE_UP,Z).normalize();
 export const LAKE_WATER = 599.4;
-// Integral of the gnomonic footprint on radius 599.4: 155794.35 / 31158.87 = 5.
 const WATER = LAKE_WATER, RX = 243.84388749, RZ = 248.92396848, CENTER_Z = -165;
-export const LAKE_BOUNDS={rx:RX,rz:RZ,centerZ:CENTER_Z,areaRatio:5};
+export const LAKE_BOUNDS={rx:RX,rz:RZ,centerZ:CENTER_Z,areaRatio:10};
 const smooth = (a,b,x) => {const t=T.MathUtils.clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
 export function lakePoint(x,z,r=WATER){return LAKE_UP.clone().multiplyScalar(600).addScaledVector(X,x).addScaledVector(Z,z).normalize().multiplyScalar(r);}
 function coords(p){const d=p.dot(LAKE_UP);return d>0?new T.Vector2(600*p.dot(X)/d,600*p.dot(Z)/d):new T.Vector2(1e6,1e6);}
-function boundary(a){return 1+.075*Math.sin(3*a+.5)+.045*Math.cos(5*a-.7)+.025*Math.sin(7*a);}
+const coast=Float32Array.from({length:2048},(_,index)=>{
+  const degrees=index*360/2048;
+  const angle=degrees*Math.PI/180;
+  const outline=1+.075*Math.sin(3*angle+.5)+.045*Math.cos(5*angle-.7)+.025*Math.sin(7*angle);
+  const reach=(degrees-243)/(degrees<243?23:29);
+  return outline+5.6782*Math.exp(-reach*reach)*(1+.034*Math.sin(12*angle-1))+.36*Math.exp(-(((degrees-196)/35)**2));
+});
+function boundary(angle){
+  const offset=angle*(2048/(2*Math.PI));
+  const start=Math.floor(offset);
+  return T.MathUtils.lerp(coast[start&2047],coast[(start+1)&2047],offset-start);
+}
 function metric(x,z){z-=CENTER_Z;return Math.hypot(x/RX,z/RZ)/boundary(Math.atan2(z/RZ,x/RX));}
 export function lakePolar(a,s){return [RX*Math.cos(a)*boundary(a)*s,CENTER_Z+RZ*Math.sin(a)*boundary(a)*s];}
 const polar=lakePolar;
 export function lakeBedRadius(q,original=602){const inner=590.4+8.78*smooth(.40,1,q);const rim=599.18+2.52*smooth(1,1.10,q);return q<1?inner:T.MathUtils.lerp(rim,original,smooth(1.10,1.24,q));}
 const bedRadius=lakeBedRadius;
-export function lakeMetric(point){const p=coords(point);return metric(p.x,p.y);}
+export function lakeMetric(point){
+  const depth=point.dot(LAKE_UP);
+  return depth>0 ? metric(600*point.dot(X)/depth,600*point.dot(Z)/depth) : Infinity;
+}
 export function isLakeWater(point){const d=point.dot(LAKE_UP);if(d<=0)return false;const x=600*point.dot(X)/d,z=600*point.dot(Z)/d;return metric(x,z)<1&&!onDock(x,z);}
 function onDock(x,z){return (Math.abs(x-28)<4.4&&z>38.5&&z<100)||(Math.abs(x-28)<11.5&&z>36.5&&z<43.5);}
 
@@ -154,13 +167,23 @@ export function createLakeside(city, { includeReeds = false } = {}){
   if(!planet)throw new Error('Planet terrain missing');
   const source=planet.geometry,inv=planet.matrixWorld.clone().invert();
   const positions=[],uvs=[],groups=[];let changed=0;
-  const read=i=>({p:new T.Vector3().fromBufferAttribute(source.attributes.position,source.index?source.index.getX(i):i).applyMatrix4(planet.matrixWorld),uv:source.attributes.uv?new T.Vector2().fromBufferAttribute(source.attributes.uv,source.index?source.index.getX(i):i):new T.Vector2()});
+  const vertex=(p,uv)=>({p,uv,ring:lakeMetric(p)});
+  const read=i=>{
+    const id=source.index?source.index.getX(i):i;
+    return vertex(new T.Vector3().fromBufferAttribute(source.attributes.position,id).applyMatrix4(planet.matrixWorld),source.attributes.uv?new T.Vector2().fromBufferAttribute(source.attributes.uv,id):new T.Vector2());
+  };
   function emit(a,b,c,depth=0){
-    const ps=[a,b,c],cs=ps.map(v=>coords(v.p));
-    const near=cs.some(p=>metric(p.x,p.y)<1.7);
+    const ps=[a,b,c];
+    const near=Math.min(a.ring,b.ring,c.ring)<1.31&&Math.max(a.ring,b.ring,c.ring)>.76;
     const lengths=[a.p.distanceToSquared(b.p),b.p.distanceToSquared(c.p),c.p.distanceToSquared(a.p)];
-    if(near&&Math.max(...lengths)>36&&depth<9){const i=lengths.indexOf(Math.max(...lengths)),u=ps[i],v=ps[(i+1)%3],w=ps[(i+2)%3],m={p:u.p.clone().lerp(v.p,.5),uv:u.uv.clone().lerp(v.uv,.5)};emit(u,m,w,depth+1);emit(m,v,w,depth+1);return;}
-    for(let k=0;k<3;k++){const p=ps[k].p.clone(),q=metric(cs[k].x,cs[k].y);if(q<1.24){p.setLength(bedRadius(q,p.length())-.45*(1-smooth(1.1,1.24,q)));changed++;}p.applyMatrix4(inv);positions.push(...p.toArray());uvs.push(...ps[k].uv.toArray());}
+    if(near&&Math.max(...lengths)>36&&depth<9){const i=lengths.indexOf(Math.max(...lengths)),u=ps[i],v=ps[(i+1)%3],w=ps[(i+2)%3],m=vertex(u.p.clone().lerp(v.p,.5),u.uv.clone().lerp(v.uv,.5));emit(u,m,w,depth+1);emit(m,v,w,depth+1);return;}
+    for(const sample of ps){
+      const p=sample.p.clone(),q=sample.ring;
+      if(q<1.24){p.setLength(bedRadius(q,p.length())-.45*(1-smooth(1.1,1.24,q)));changed++;}
+      p.applyMatrix4(inv);
+      positions.push(p.x,p.y,p.z);
+      uvs.push(sample.uv.x,sample.uv.y);
+    }
   }
   for(const g of source.groups.length?source.groups:[{start:0,count:source.index?source.index.count:source.attributes.position.count,materialIndex:0}]){const start=positions.length/3;for(let i=g.start;i<g.start+g.count;i+=3)emit(read(i),read(i+1),read(i+2));groups.push({...g,start,count:positions.length/3-start});}
   const terrain=new T.BufferGeometry();terrain.setAttribute('position',new T.Float32BufferAttribute(positions,3));terrain.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));terrain.groups=groups;terrain.computeVertexNormals();terrain.computeBoundingSphere();planet.geometry=terrain;
@@ -193,6 +216,6 @@ export function createLakeside(city, { includeReeds = false } = {}){
 
   root.userData.railReflection=clearLake.reflections;
   city.updateMatrixWorld(true);
-  return {root,stats:{terrainVerticesChanged:changed,vegetationRemoved:remove.length,vegetationAdjusted:reposition.length,boats:0,...clearLake.stats,areaRatio:5},
+  return {root,stats:{terrainVerticesChanged:changed,vegetationRemoved:remove.length,vegetationAdjusted:reposition.length,boats:0,...clearLake.stats,areaRatio:LAKE_BOUNDS.areaRatio},
     update(time){clearLake.update(time);updateRushes(time);},waterContains:isLakeWater};
 }

@@ -4,19 +4,20 @@ import {blockPoint} from './districts.js';
 
 const site=new T.Quaternion(-.03169079337234597,.9082826697387706,.1594231448828408,.3854900080978851);
 const inverse=site.clone().invert();
-const scale=2.1,level=602.49;
+const scale=2.4,vertical=3.23,level=602.49;
+const northOrigin=287.33-(287.33-254.5)*2.1/scale;
 const margin=new T.Vector3();
 export const townEntry={from:62.4,to:67.95,center:287.33,width:7.96};
 
 export function townPoint(east,south,height=0){
-  return new T.Vector3((254.5-south)*scale,600,(64-east)*scale).applyQuaternion(site).setLength(level+scale*height);
+  return new T.Vector3((northOrigin-south)*scale,600,(64-east)*scale).applyQuaternion(site).setLength(level+vertical*height);
 }
 
 export function inTown(point,pad=0){
   margin.copy(point).applyQuaternion(inverse);
   if(margin.y<480)return false;
   margin.multiplyScalar(600/margin.y);
-  return Math.abs(margin.x)<68.5*scale+pad&&margin.z<pad&&margin.z>-164*scale-pad;
+  return Math.abs(margin.x-(northOrigin-254.5)*scale)<68.5*scale+pad&&margin.z<pad&&margin.z>-164*scale-pad;
 }
 
 export function reserveTown(districts){
@@ -52,37 +53,43 @@ export function clearFrontages(layout,placements){
   return layout;
 }
 
-export function decodeIdyllic(bytes,manifest){
+export function decodeIdyllic(bytes){
   const raw=unzlibSync(new Uint8Array(bytes));
-  let offset=raw.byteOffset;
+  const size=new DataView(raw.buffer,raw.byteOffset).getUint32(0,true);
+  const manifest=JSON.parse(new TextDecoder().decode(raw.subarray(4,4+size)));
+  let offset=4+size;
   const meshes=manifest.meshes.map(record=>{
-    const geometry=new T.BufferGeometry(),size=record.vertices;
-    const floats=new Float32Array(raw.buffer,offset,6*size);
-    const bytesView=new Int8Array(raw.buffer,offset,24*size);
-    const position=new Float32Array(size*3),normal=new Int8Array(size*3),uv=new Float32Array(size*2),tile=new Uint8Array(size);
-    for(let index=0;index<size;index++){
-      for(let axis=0;axis<3;axis++){
-        position[index*3+axis]=floats[index*6+axis];
-        normal[index*3+axis]=bytesView[index*24+12+axis];
+    const geometry=new T.BufferGeometry(),count=record.vertices;
+    const positions=new Float32Array(count*3),uv=new Float32Array(count*2);
+    for(let column=0;column<5;column++){
+      const attr=column<3?positions:uv;
+      const stride=column<3?3:2;
+      const step=record.step[column],low=record.low[column];
+      for(let index=0;index<count;index++){
+        const value=raw[offset+index]+256*raw[offset+count+index];
+        attr[index*stride+(column<3?column:column-3)]=low+value*step;
       }
-      tile[index]=bytesView[index*24+15];
-      uv[index*2]=floats[index*6+4];
-      uv[index*2+1]=floats[index*6+5];
+      offset+=2*count;
     }
-    offset+=size*24;
-    const Index=size>=65536?Uint32Array:Uint16Array;
-    const indices=new Index(raw.buffer,offset,record.count);
-    geometry.setAttribute('position',new T.BufferAttribute(position,3));
+    const normal=new Int8Array(count*3);
+    for(let axis=0;axis<3;axis++){
+      for(let index=0;index<count;index++)normal[index*3+axis]=raw[offset+index];
+      offset+=count;
+    }
+    geometry.setAttribute('position',new T.BufferAttribute(positions,3));
     geometry.setAttribute('normal',new T.BufferAttribute(normal,3,true));
     geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
-    geometry.setAttribute('tileId',new T.BufferAttribute(tile,1));
-    geometry.setIndex(new T.BufferAttribute(indices.slice(),1));
-    offset+=Math.ceil(indices.byteLength/4)*4;
+    geometry.setAttribute('tileId',new T.BufferAttribute(raw.slice(offset,offset+count),1));
+    offset+=count;
+    const indices=new (count>=65536?Uint32Array:Uint16Array)(record.count);
+    new Uint8Array(indices.buffer).set(raw.subarray(offset,offset+indices.byteLength));
+    offset+=indices.byteLength;
+    geometry.setIndex(new T.BufferAttribute(indices,1));
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
     return {...record,geometry};
   });
-  if(offset!==raw.byteOffset+raw.byteLength)throw Error('街区模型长度异常');
+  if(offset!==raw.length)throw Error('街区模型长度异常');
   return {meshes,instances:manifest.instances,find:name=>meshes.find(mesh=>mesh.name===name)};
 }
 
@@ -98,7 +105,7 @@ export function sourceMaterial(atlas,{curved=false,depth=false,train=false}={}){
     if(curved){
       shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
         vec3 local=(instanceMatrix*vec4(transformed,1.)).xyz;
-        vec3 curved=normalize(vec3((254.5-local.z)*2.1,600.,(local.x+64.)*2.1))*(602.49+local.y*2.1);
+        vec3 curved=normalize(vec3((${northOrigin}-local.z)*${scale},600.,(local.x+64.)*${scale}))*(${level}+local.y*${vertical});
         vec4 worldPosition=modelMatrix*vec4(curved,1.);
         vec4 mvPosition=viewMatrix*worldPosition;
         gl_Position=projectionMatrix*mvPosition;
@@ -106,12 +113,12 @@ export function sourceMaterial(atlas,{curved=false,depth=false,train=false}={}){
       shader.vertexShader=shader.vertexShader.replace('#include <defaultnormal_vertex>',`
         #include <defaultnormal_vertex>
         vec3 localVertex=(instanceMatrix*vec4(position,1.)).xyz;
-        vec3 radial=normalize(vec3((254.5-localVertex.z)*2.1,600.,(localVertex.x+64.)*2.1));
+        vec3 radial=normalize(vec3((${northOrigin}-localVertex.z)*${scale},600.,(localVertex.x+64.)*${scale}));
         vec3 east=normalize(cross(vec3(1.,0.,0.),radial));
         vec3 north=cross(east,radial);
         mat3 normalBasis=mat3(instanceMatrix);
         vec3 surfaceNormal=normalBasis*(objectNormal/vec3(dot(normalBasis[0],normalBasis[0]),dot(normalBasis[1],normalBasis[1]),dot(normalBasis[2],normalBasis[2])));
-        transformedNormal=normalMatrix*mat3(east,radial,north)*surfaceNormal;
+        transformedNormal=normalMatrix*mat3(east,radial,north)*(surfaceNormal*vec3(1.,${scale/vertical},1.));
       `);
     }
     shader.fragmentShader='varying float tile; varying vec3 modelPoint;\n'+shader.fragmentShader
@@ -142,21 +149,15 @@ export function sourceMaterial(atlas,{curved=false,depth=false,train=false}={}){
   return material;
 }
 
-function townGround(city,groundMap){
-  const geo=new T.PlaneGeometry(1,1,96,80);
-  const pos=geo.attributes.position,uv=geo.attributes.uv;
+function townEntryPath(city){
   const inverseCity=city.matrixWorld.clone().invert();
-  for(let index=0;index<pos.count;index++){
-    const east=64+(1-uv.getX(index))*164,south=186+(1-uv.getY(index))*137;
-    const location=townPoint(east,south,-.043).applyMatrix4(inverseCity);
-    pos.setXYZ(index,...location.toArray());
-    uv.setX(index,1-uv.getX(index));
+  const terrain=city.getObjectByName('Planet');
+  const positions=terrain.geometry.attributes.position,inverseTerrain=terrain.matrixWorld.clone().invert();
+  const point=new T.Vector3();
+  for(let index=0;index<positions.count;index++){
+    point.fromBufferAttribute(positions,index).applyMatrix4(terrain.matrixWorld);
+    if(inTown(point,5))point.setLength(601.43).applyMatrix4(inverseTerrain).toArray(positions.array,index*3);
   }
-  geo.computeVertexNormals();
-  const surface=new T.Mesh(geo,new T.MeshStandardMaterial({name:'Sidewalk_Idyllic',map:groundMap,side:T.DoubleSide}));
-  surface.name='Roads_Idyllic';
-  surface.receiveShadow=true;
-  city.add(surface);
   const {from,to,center,width}=townEntry;
   const paving=new T.BoxGeometry(1,1,1,4,1,6);
   paving.clearGroups();
@@ -164,7 +165,7 @@ function townGround(city,groundMap){
   for(let index=0;index<position.count;index++){
     const east=from+(position.getX(index)+.5)*(to-from);
     const south=center-position.getZ(index)*width;
-    const height=position.getY(index)>0 ? .126+.04*(to-east)/(to-from) : -1.4;
+    const height=position.getY(index)>0 ? .126-.013*(to-east)/(to-from) : -1.4;
     const point=townPoint(east,south,height).applyMatrix4(inverseCity);
     position.setXYZ(index,point.x,point.y,point.z);
     tiles.setXY(index,tiles.getX(index)*(to-from)*scale/8,tiles.getY(index)*width*scale/6);
@@ -206,14 +207,14 @@ function projectObstacle(city,mesh,matrix,index,proxy){
   object.geometry.setIndex(indices);
 }
 
-export function installIdyllic(city,library,atlas,groundMap,mobile){
+export function installIdyllic(city,library,atlas,mobile){
   city.updateMatrixWorld(true);
   const clear=[];
   city.traverse(obj=>{
     if(obj.isMesh&&/^Tree_/.test(obj.name)&&inTown(obj.getWorldPosition(new T.Vector3()),4))clear.push(obj);
   });
   for(const obj of clear)obj.removeFromParent();
-  townGround(city,groundMap);
+  townEntryPath(city);
   const root=new T.Group();
   root.name='IdyllicAnimeJapan';
   const siteMatrix=new T.Matrix4().makeRotationFromQuaternion(site).premultiply(city.matrixWorld.clone().invert());
@@ -222,7 +223,7 @@ export function installIdyllic(city,library,atlas,groundMap,mobile){
   const surface=sourceMaterial(atlas,{curved:true}),depth=sourceMaterial(atlas,{curved:true,depth:true});
   const proxy=new T.MeshBasicMaterial(),groups=new Map();
   const stats={objects:0,grass:0,buildings:0,obstacles:0,draws:0,visible:0};
-  const roads=[],roadFaces=[],inverseCity=city.matrixWorld.clone().invert(),worldPoint=new T.Vector3();
+  const roads=[],roadFaces=[],paths=[],pathFaces=[],inverseCity=city.matrixWorld.clone().invert(),worldPoint=new T.Vector3();
   const sites=[];
   for(const [index,[id,collection,values]] of library.instances.entries()){
     const record=library.meshes[id],name=record.name;
@@ -230,20 +231,23 @@ export function installIdyllic(city,library,atlas,groundMap,mobile){
     const matrix=new T.Matrix4().set(...values,0,0,0,1);
     if(!groups.has(id))groups.set(id,[]);
     const center=record.geometry.boundingBox.getCenter(new T.Vector3()).applyMatrix4(matrix);
-    if(name==='SM_street'||name==='SM_asphalt_circle'){
-      const offset=roads.length/3;
+    const pavement=name.startsWith('SM_sidewalk')||name.startsWith('SM_curbs');
+    if(pavement||name==='SM_street'||name==='SM_asphalt_circle'){
+      const vertices=pavement?paths:roads;
+      const faces=pavement?pathFaces:roadFaces;
+      const offset=vertices.length/3;
       const positions=record.geometry.attributes.position;
       for(let vertex=0;vertex<positions.count;vertex++){
         worldPoint.fromBufferAttribute(positions,vertex).applyMatrix4(matrix);
         const projected=townPoint(-worldPoint.x,worldPoint.z,worldPoint.y).applyMatrix4(inverseCity);
-        roads.push(projected.x,projected.y,projected.z);
+        vertices.push(projected.x,projected.y,projected.z);
       }
-      for(const index of record.geometry.index.array)roadFaces.push(offset+index);
+      for(const index of record.geometry.index.array)faces.push(offset+index);
     }
-    const sphere=new T.Sphere(townPoint(-center.x,center.z,center.y),record.geometry.boundingSphere.radius*matrix.getMaxScaleOnAxis()*scale+5);
+    const sphere=new T.Sphere(townPoint(-center.x,center.z,center.y),record.geometry.boundingSphere.radius*matrix.getMaxScaleOnAxis()*vertical+5);
     const building=collection==='buildings';
-    const tree=name.startsWith('SM_tree_');
-    const large=building||tree||/SM_(sidewalk|asphalt|street|train|railway|utility_pole|trafficlight|cable|gate_train)/.test(name);
+    const tree=name.startsWith('SM_tree_')||name.startsWith('Resort_Palm_');
+    const large=building||tree||/SM_(sidewalk|asphalt|street|trafficlight)/.test(name);
     groups.get(id).push({matrix,sphere,large,grass:name==='TerrainGrass'});
     if(building){
       stats.buildings++;
@@ -254,18 +258,20 @@ export function installIdyllic(city,library,atlas,groundMap,mobile){
       front.applyMatrix4(matrix);
       sites.push({id:'Idyllic_'+index,position:townPoint(-front.x,front.z),forward:townPoint(-front.x+matrix.elements[8]*-1,front.z+matrix.elements[10]).sub(townPoint(-front.x,front.z)).normalize()});
     }
-    if(building||tree||/^SM_(wall|cornerwall|fence|entrance_fence|utility_pole|trafficlight_pole|vendingmachine_0|train_japan|trash_container|bicycle|mofa_vehicle|gate_train|platform)/.test(name)){
+    if(building||tree||/^SM_(wall|cornerwall|fence|entrance_fence|trafficlight_pole|vendingmachine_0|trash_container|bicycle|mofa_vehicle|platform)/.test(name)){
       projectObstacle(city,record,matrix,index,proxy);
       stats.obstacles++;
     }
   }
-  const network=new T.BufferGeometry();
-  network.setAttribute('position',new T.Float32BufferAttribute(roads,3));
-  network.setIndex(roadFaces);
-  const roadLayer=new T.Mesh(network,new T.MeshBasicMaterial({name:'IdyllicRoad'}));
-  roadLayer.name='Roads_IdyllicMap';
-  roadLayer.visible=false;
-  city.add(roadLayer);
+  for(const [vertices,faces,kind,name] of [[roads,roadFaces,'IdyllicRoad','Roads_IdyllicMap'],[paths,pathFaces,'IdyllicSidewalk','Roads_IdyllicPaths']]){
+    const network=new T.BufferGeometry();
+    network.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+    network.setIndex(faces);
+    const layer=new T.Mesh(network,new T.MeshBasicMaterial({name:kind}));
+    layer.name=name;
+    layer.visible=false;
+    city.add(layer);
+  }
   const batches=[];
   for(const [id,items] of groups){
     const record=library.meshes[id];
@@ -287,6 +293,7 @@ export function installIdyllic(city,library,atlas,groundMap,mobile){
     const close=middle.distanceToSquared(camera.position)<610**2;
     root.visible=close||overview;
     if(!root.visible)return;
+    if(overview&&lastMode===overview)return;
     if(now<next&&lastMode===overview&&Math.abs(previous.dot(camera.quaternion))>.999)return;
     previous.copy(camera.quaternion);next=now+90;lastMode=overview;
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));

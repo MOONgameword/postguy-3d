@@ -1,4 +1,4 @@
-import {createScore} from './postcard-score.js?v=sound1';
+import {createScore} from './postcard-score.js?v=resort1';
 import {createEffects} from './island-effects.js?v=shore1';
 
 const storage='postguy-sound-v1';
@@ -32,7 +32,7 @@ export function createSoundscape(){
     while(nextBeat<now+.17)nextBeat+=music(aboard,step++,Math.max(now+.005,nextBeat));
   }
   function startClock(){
-    if(!context||document.hidden||timer!==null)return;
+    if(!started||!context||context.state!=='running'||document.hidden||timer!==null)return;
     schedule();
     timer=setInterval(schedule,54);
   }
@@ -57,9 +57,9 @@ export function createSoundscape(){
     musicLevel=context.createGain();
     musicLevel.connect(mixer.music);
     const echo=context.createDelay(.5);
-    echo.delayTime.value=.157;
+    echo.delayTime.value=.284;
     const depth=context.createGain();
-    depth.gain.value=.104;
+    depth.gain.value=.124;
     musicLevel.connect(echo).connect(depth).connect(mixer.music);
     music=createScore(context,musicLevel);
     effects=createEffects(context,mixer);
@@ -72,6 +72,7 @@ export function createSoundscape(){
   }
   function unlock(){
     if(unavailable||document.hidden||settings.muted)return;
+    if(context?.state==='running'){startClock();return;}
     try{
       if(!context)initialize();
       if(context.state!=='running')context.resume().catch(()=>{});
@@ -81,17 +82,18 @@ export function createSoundscape(){
       console.warn('Sound disabled',error);
     }
   }
-  for(const event of ['pointerdown','pointerup','keydown','click'])window.addEventListener(event,unlock,{capture:true,passive:true});
+  for(const event of ['pointerdown','pointerup','touchend','keydown','click'])window.addEventListener(event,unlock,{capture:true,passive:true});
   function pause(){
     clearInterval(timer);timer=null;
     if(context&&context.state==='running')context.suspend().catch(()=>{});
   }
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else if(context)unlock();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else if(started)unlock();});
   window.addEventListener('pagehide',pause);
-  window.addEventListener('pageshow',()=>{if(context)unlock();});
+  window.addEventListener('pageshow',()=>{if(started)unlock();});
   function ready(){
     started=true;
-    if(context)startClock();
+    unlock();
+    startClock();
   }
   function cue(name,amount=1){
     if(!effects||!started||settings.muted||document.hidden)return;
@@ -104,7 +106,7 @@ export function createSoundscape(){
     if(effects&&!settings.muted&&settings.voice)effects.speak(kind,message);
   }
   function update(delta,info){
-    if(!effects||!started||document.hidden||settings.muted)return;
+    if(!effects||!started||document.hidden||settings.muted||context.state!=='running')return;
     const now=context.currentTime;
     const {speed,bike,swimming,air,walking,passenger,paused,lake,trainDistance,trainSpeed,trainPhase}=info;
     if(passenger!==aboard){
